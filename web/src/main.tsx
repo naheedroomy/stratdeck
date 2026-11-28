@@ -471,6 +471,7 @@ function App() {
       if (current) {
         const summary = next.strategies.find((item) => item.id === current.id);
         setUnavailable(!summary);
+        if (!summary) setZoom(null);
         setUpdated(Boolean(summary && summary.revision !== current.revision));
         if (summary && summary.syncStatus !== current.syncStatus)
           setStrategy((previous) =>
@@ -641,6 +642,7 @@ function App() {
         }}
       />
     );
+  const emptyLibrary = library?.categories.length === 0 && library.strategies.length === 0;
   const currentCategory = strategy?.categoryId || category;
   const currentSide = strategy?.tags.includes("attack")
     ? "attack"
@@ -699,23 +701,25 @@ function App() {
               <CloseIcon />
             </button>
           </div>
-          <nav aria-label="Categories">
-            <h2>Categories</h2>
-            {library?.categories.map((item) => (
-              <button
-                key={item.id}
-                className={category === item.id ? "selected" : ""}
-                aria-pressed={category === item.id}
-                onClick={() => {
-                  setCategory(item.id);
-                  navigate();
-                  setMenuOpen(false);
-                }}
-              >
-                {item.name}
-              </button>
-            ))}
-          </nav>
+          {!emptyLibrary && (
+            <nav aria-label="Categories">
+              <h2>Categories</h2>
+              {library?.categories.map((item) => (
+                <button
+                  key={item.id}
+                  className={category === item.id ? "selected" : ""}
+                  aria-pressed={category === item.id}
+                  onClick={() => {
+                    setCategory(item.id);
+                    navigate();
+                    setMenuOpen(false);
+                  }}
+                >
+                  {item.name}
+                </button>
+              ))}
+            </nav>
+          )}
           <div className="sidebar-bottom">
             <button
               onClick={async () => {
@@ -776,7 +780,14 @@ function App() {
               </div>
             )}
             {!library && !loadError && <p role="status">Loading strategies…</p>}
-            {location.strategy ? (
+            {emptyLibrary ? (
+              <>
+                <div className="library-heading">
+                  <h1>Strategies</h1>
+                </div>
+                <Notice>Nothing here right now.</Notice>
+              </>
+            ) : location.strategy ? (
               <>
                 <div className="strategy-top-nav">
                   <div className="strategy-nav-left">
