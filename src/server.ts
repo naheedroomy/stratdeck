@@ -1,8 +1,47 @@
-import 'dotenv/config';import {existsSync} from 'node:fs';import {ChannelType} from 'discord.js';import {resolve} from 'node:path';import {loadConfig} from './core/config.js';import {Store} from './storage/database.js';import {MediaStore} from './storage/media.js';import {createApp} from './server/app.js';import {DiscordClient} from './discord/client.js';import {SyncWorker} from './discord/sync.js';
+import 'dotenv/config';import {existsSync} from 'node:fs';import {ChannelType,type Client} from 'discord.js';import {resolve} from 'node:path';import {loadConfig} from './core/config.js';import {Store} from './storage/database.js';import {MediaStore} from './storage/media.js';import {createApp} from './server/app.js';import {DiscordClient} from './discord/client.js';import {SyncWorker} from './discord/sync.js';
 const config=loadConfig();if(process.env.NODE_ENV!=='production'&&!['127.0.0.1','::1','localhost'].includes(config.HOST))throw new Error('Non-loopback binding requires NODE_ENV=production and HTTPS termination.');const store=new Store(config.DATABASE_PATH);store.revokeOutOfScope(config.includedCategoryIds,config.excludedChannelIds);const media=new MediaStore(config.MEDIA_DIR,config.MAX_MEDIA_BYTES);const app=createApp({store,media,passwordFile:process.env.PASSWORD_FILE??'./data/password.json',sessionSecret:config.SESSION_SECRET,secureCookies:process.env.NODE_ENV==='production',publicDir:existsSync(resolve('site-dist/index.html'))?'site-dist':'public'});const server=app.listen(config.PORT,config.HOST,()=>console.info(JSON.stringify({event:'web_listening',host:config.HOST,port:config.PORT})));
 const discord=new DiscordClient(config.DISCORD_GUILD_ID);const worker=new SyncWorker(discord,store,media,config,(event,data)=>console.info(JSON.stringify({event,...data})),config.PUBLISH_DEBOUNCE_SECONDS*1000);
-discord.client.on('messageCreate',m=>worker.enqueue(m.channelId));discord.client.on('messageUpdate',(old,m)=>worker.enqueue(m.channelId));discord.client.on('messageDelete',m=>worker.enqueue(m.channelId));discord.client.on('messageDeleteBulk',messages=>{for(const channelId of new Set(messages.map(m=>m.channelId)))worker.enqueue(channelId);});let reconcileEventTimer:NodeJS.Timeout|undefined;const reconcileAfterChannelChange=()=>{clearTimeout(reconcileEventTimer);reconcileEventTimer=setTimeout(()=>void worker.reconcile().catch(e=>console.error(JSON.stringify({event:'channel_reconcile_failed',error:(e as Error).message}))),500);};discord.client.on('channelCreate',c=>{if('guildId' in c&&c.guildId===config.DISCORD_GUILD_ID){if(c.type===ChannelType.GuildText)worker.enqueue(c.id);reconcileAfterChannelChange();}});discord.client.on('channelUpdate',(_old,c)=>{if('guildId' in c&&c.guildId===config.DISCORD_GUILD_ID){if(c.type===ChannelType.GuildText)worker.enqueue(c.id);reconcileAfterChannelChange();}});discord.client.on('channelDelete',c=>{if('guildId' in c&&c.guildId===config.DISCORD_GUILD_ID){if(c.type===ChannelType.GuildText)worker.enqueue(c.id);reconcileAfterChannelChange();}});discord.client.on('guildUpdate',g=>{if(g.id===config.DISCORD_GUILD_ID)void worker.reconcile().catch(e=>console.error(JSON.stringify({event:'reconcile_failed',error:(e as Error).message})));});discord.client.on('shardDisconnect',()=>console.warn(JSON.stringify({event:'discord_disconnected'})));discord.client.on('shardResume',()=>void worker.reconcile().catch(e=>console.error(JSON.stringify({event:'reconnect_reconcile_failed',error:(e as Error).message}))));
-let closed=false;let connectionAttempts=0;async function startSync(){if(closed)return;try{await discord.start(config.DISCORD_BOT_TOKEN);connectionAttempts=0;await worker.reconcile();await worker.runDue();}catch(error){connectionAttempts++;const delay=Math.min(300_000,1000*2**Math.min(connectionAttempts,8));const message=(error as Error).message.replaceAll(config.DISCORD_BOT_TOKEN,'[redacted]').replaceAll(config.SESSION_SECRET,'[redacted]');console.error(JSON.stringify({event:'discord_start_failed',retryInMs:delay,error:message}));const retry=setTimeout(()=>void startSync(),delay);retry.unref();}}
-let timer:NodeJS.Timeout|undefined;let reconciliation:NodeJS.Timeout|undefined;
-if(config.includedCategoryIds.size>0){void startSync();timer=setInterval(()=>{void worker.runDue().catch(error=>console.error(JSON.stringify({event:'sync_failed',error:(error as Error).message})));},1000);reconciliation=setInterval(()=>{void worker.reconcile().catch(error=>console.error(JSON.stringify({event:'reconcile_failed',error:(error as Error).message})));},config.RECONCILE_INTERVAL_SECONDS*1000);}
-async function shutdown(){if(closed)return;closed=true;clearInterval(timer);clearInterval(reconciliation);server.close();discord.client.destroy();store.close();}process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());
+let reconcileEventTimer:NodeJS.Timeout|undefined;
+function bindDiscordEvents(client:Client){
+ client.on('messageCreate',m=>worker.enqueue(m.channelId));
+ client.on('messageUpdate',(_old,m)=>worker.enqueue(m.channelId));
+ client.on('messageDelete',m=>worker.enqueue(m.channelId));
+ client.on('messageDeleteBulk',messages=>{for(const id of new Set(messages.map(m=>m.channelId)))worker.enqueue(id);});
+ const onChannelChange=(channel:{guildId?:string;type:ChannelType;id:string})=>{
+  if(channel.guildId!==config.DISCORD_GUILD_ID)return;
+  if(channel.type===ChannelType.GuildText)worker.enqueue(channel.id);
+  clearTimeout(reconcileEventTimer);
+  reconcileEventTimer=setTimeout(()=>void reconcile(),500);
+ };
+ client.on('channelCreate',onChannelChange);
+ client.on('channelUpdate',(_old,channel)=>onChannelChange(channel));
+ client.on('channelDelete',onChannelChange);
+ client.on('guildUpdate',guild=>{if(guild.id===config.DISCORD_GUILD_ID)void reconcile();});
+ client.on('shardDisconnect',()=>console.warn(JSON.stringify({event:'discord_disconnected'})));
+ client.on('shardResume',()=>void reconcile());
+}
+let closed=false;let connectionAttempts=0;
+let loginRetry:NodeJS.Timeout|undefined;let timer:NodeJS.Timeout|undefined;let reconciliation:NodeJS.Timeout|undefined;
+const redact=(error:Error)=>error.message.replaceAll(config.DISCORD_BOT_TOKEN,'[redacted]').replaceAll(config.SESSION_SECRET,'[redacted]');
+const reconcile=()=>worker.reconcile().catch(error=>console.error(JSON.stringify({event:'reconcile_failed',error:redact(error)})));
+const runDue=()=>worker.runDue().catch(error=>console.error(JSON.stringify({event:'sync_failed',error:redact(error)})));
+async function startSync(){
+ if(closed)return;
+ try{await discord.start(config.DISCORD_BOT_TOKEN,bindDiscordEvents);}catch(error){
+  if(closed)return;
+  const delay=1000*2**Math.min(++connectionAttempts,8);
+  console.error(JSON.stringify({event:'discord_start_failed',retryInMs:delay,error:redact(error as Error)}));
+  loginRetry=setTimeout(()=>void startSync(),delay);loginRetry.unref();
+  return;
+ }
+ if(closed)return;
+ console.info(JSON.stringify({event:'discord_connected'}));
+ // Reconciliation errors must never trigger another gateway login.
+ await reconcile();
+ if(closed)return;
+ void runDue();
+ timer=setInterval(()=>void runDue(),1000);
+ reconciliation=setInterval(()=>void reconcile(),config.RECONCILE_INTERVAL_SECONDS*1000);
+}
+if(config.includedCategoryIds.size>0)void startSync();
+async function shutdown(){if(closed)return;closed=true;clearTimeout(loginRetry);clearTimeout(reconcileEventTimer);clearInterval(timer);clearInterval(reconciliation);server.close();await discord.destroy();store.close();}process.on('SIGINT',()=>void shutdown());process.on('SIGTERM',()=>void shutdown());

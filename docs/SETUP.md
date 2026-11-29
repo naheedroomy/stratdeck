@@ -10,7 +10,7 @@ Supported runtime is Node.js 24. Run `npm ci`, `npm run build`, then `npm run st
 4. Set a strong shared login password privately using `npm run password` in an interactive terminal. Input is hidden; the tool writes a scrypt hash and increments the password version in `./data/password.json` without printing the value. Rotating the password invalidates existing sessions.
 5. Run `npm run dev` and visit `http://127.0.0.1:4178`. The default listener is loopback-only. Do not expose a public listener without HTTPS termination and `NODE_ENV=production`.
 
-Category changes are code/config changes: review and commit `config/categories.txt`, build and deploy, then startup reconciliation applies the changed scope. Do not copy category IDs from secrets or server exports. Other configuration stays in private `.env`.
+Category changes are code/config changes: review and commit `config/categories.txt`, build and deploy, then startup reconciliation applies the changed scope. If Discord doesn't return a configured category, Stratdeck logs `invalid_category_ids` and continues syncing categories it can see without logging in again. Grant the bot View Channel and Read Message History as needed; the next reconciliation (every 15 minutes by default) picks up restored access without a restart. Do not copy category IDs from secrets or server exports. Other configuration stays in private `.env`.
 
 ## Data, backups, and checks
 
