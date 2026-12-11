@@ -13,10 +13,7 @@ export function Markdown({ text }: { text: string }) {
             </a>
           ),
           img: ({ alt }) => (
-            <span>
-              [Linked image{alt ? `: ${alt}` : ""} — open the original message
-              in Discord]
-            </span>
+            <span>[External image{alt ? `: ${alt}` : ""}]</span>
           ),
         }}
       >

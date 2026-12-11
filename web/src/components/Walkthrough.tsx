@@ -8,7 +8,6 @@ import {
   Arrow,
   ChevronDown,
   ExpandIcon,
-  ExternalLinkIcon,
 } from "./Icons.js";
 import { Notice } from "./Notice.js";
 
@@ -30,8 +29,7 @@ function StepImage({
   return failed ? (
     <Notice>
       Image unavailable.{" "}
-      <button onClick={() => setFailed(false)}>Retry image</button> or check the
-      original message in Discord.
+      <button onClick={() => setFailed(false)}>Retry image</button>
     </Notice>
   ) : (
     <button
@@ -137,29 +135,6 @@ export function Walkthrough({
     }
   };
 
-  function sourceLink(messageId?: string) {
-    const url =
-      library?.guildId && strategy
-        ? `https://discord.com/channels/${library.guildId}/${strategy.id}${messageId ? `/${messageId}` : ""}`
-        : undefined;
-    return url ? (
-      <a
-        className="source"
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        <span className="source-label-full">
-          Open {messageId ? "message" : "channel"} in Discord
-        </span>
-        <span className="source-label-short">
-          {messageId ? "Message" : "Discord"}
-        </span>
-        <ExternalLinkIcon />
-      </a>
-    ) : null;
-  }
-
   const categoryName = strategy
     ? library?.categories.find((item) => item.id === strategy.categoryId)?.name
     : undefined;
@@ -215,7 +190,6 @@ export function Walkthrough({
             </div>
           )}
         </div>
-        {sourceLink()}
       </div>
       {strategyBusy && <p role="status">Loading walkthrough…</p>}
       {strategyError && (
@@ -240,7 +214,7 @@ export function Walkthrough({
             <h1>{strategy.title}</h1>
           </div>
           {strategy.syncStatus === "stale" && !updated && (
-            <Notice>Syncing recent Discord edits for this channel…</Notice>
+            <Notice>Syncing recent updates…</Notice>
           )}
           {updated && (
             <Notice>
@@ -266,13 +240,11 @@ export function Walkthrough({
                 strategy.overview.map((note) => (
                   <div className="note" key={note.messageId}>
                     <Markdown text={note.markdown} />
-                    {sourceLink(note.messageId)}
                   </div>
                 ))
               ) : (
                 <p className="muted">
-                  No opening notes in this channel. Start with the walkthrough
-                  below.
+                  No opening notes for this strategy.
                 </p>
               )}
             </section>
@@ -284,7 +256,7 @@ export function Walkthrough({
                   <h2>Walkthrough</h2>
                   <span className="walkthrough-hint">
                     {notesSelected
-                      ? "Channel notes overview"
+                      ? "Notes overview"
                       : `Step ${index + 1} of ${strategy.steps.length}`}
                   </span>
                 </div>
@@ -328,13 +300,12 @@ export function Walkthrough({
                       strategy.overview.map((note) => (
                         <div className="note" key={note.messageId}>
                           <Markdown text={note.markdown} />
-                          {sourceLink(note.messageId)}
                         </div>
                       ))
                     ) : (
                       <p className="muted">
-                        No opening notes in this channel. Select Step 1 to start
-                        the walkthrough.
+                        No opening notes for this strategy. Select Step 1 to
+                        start the walkthrough.
                       </p>
                     )}
                   </section>
@@ -357,7 +328,6 @@ export function Walkthrough({
                         step.notes.map((note) => (
                           <div className="note" key={note.messageId}>
                             <Markdown text={note.markdown} />
-                            {sourceLink(note.messageId)}
                           </div>
                         ))
                       ) : (
@@ -365,7 +335,6 @@ export function Walkthrough({
                           No accompanying notes for this step.
                         </p>
                       )}
-                      {sourceLink(step.id)}
                     </div>
                   </div>
                 )}

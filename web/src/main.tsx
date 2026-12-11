@@ -156,7 +156,7 @@ function App() {
         if (active) {
           setStrategyError(
             err instanceof ApiError && err.status === 404
-              ? "This strategy is unavailable. It may have been removed, moved, or lost Discord access."
+              ? "This strategy is unavailable. It may have been removed or moved."
               : "Unable to load this strategy. Try opening it again.",
           );
         }

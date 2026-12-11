@@ -110,7 +110,7 @@ export function LibraryView({
                   {item.syncStatus === "stale" && (
                     <span
                       className="tag tag-stale"
-                      title="Recent Discord edits are syncing"
+                      title="Recent updates are syncing"
                     >
                       Updating…
                     </span>
@@ -143,7 +143,7 @@ export function LibraryView({
             <p>
               {library.strategies.length
                 ? "Try a different search, category, or side."
-                : "No available channels have been published yet. Ask the owner to check the selected Discord categories and bot access."}
+                : "No strategies have been published yet."}
             </p>
             {library.strategies.length > 0 && (
               <button
