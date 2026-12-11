@@ -3,6 +3,7 @@ import type React from "react";
 import type { Strategy, StrategySummary } from "../../../src/core/types.js";
 import type { Library } from "../api.js";
 import { Markdown } from "../Markdown.js";
+import { getCachedMediaUrl, preloadMediaUrl } from "../mediaCache.js";
 import { CategoryLabel } from "./CategoryLabel.js";
 import {
   Arrow,
@@ -24,8 +25,28 @@ function StepImage({
   label: string;
   onZoom: (url: string, label: string) => void;
 }) {
+  const apiUrl = `/api/media/${file.slice("images/".length)}`;
+  const [src, setSrc] = useState(() => getCachedMediaUrl(apiUrl) ?? apiUrl);
   const [failed, setFailed] = useState(false);
-  const url = `/api/media/${file.slice("images/".length)}`;
+
+  useEffect(() => {
+    const cached = getCachedMediaUrl(apiUrl);
+    if (cached) {
+      setSrc(cached);
+      setFailed(false);
+      return;
+    }
+    setSrc(apiUrl);
+    setFailed(false);
+    let active = true;
+    void preloadMediaUrl(apiUrl).then((objectUrl) => {
+      if (active && objectUrl) setSrc(objectUrl);
+    });
+    return () => {
+      active = false;
+    };
+  }, [apiUrl]);
+
   return failed ? (
     <Notice>
       Image unavailable.{" "}
@@ -35,9 +56,9 @@ function StepImage({
     <button
       className="image-button"
       aria-label={`Enlarge ${label}`}
-      onClick={() => onZoom(url, label)}
+      onClick={() => onZoom(src, label)}
     >
-      <img src={url} alt={label} onError={() => setFailed(true)} />
+      <img src={src} alt={label} onError={() => setFailed(true)} />
       <span className="image-zoom-badge">
         <ExpandIcon />
         <span>Enlarge</span>
@@ -98,6 +119,19 @@ export function Walkthrough({
     : 0;
   const notesSelected = stepParam === "notes" || !strategy?.steps.length;
   const step = notesSelected ? undefined : strategy?.steps[index];
+
+  useEffect(() => {
+    if (!strategy) return;
+    const orderedSteps = [
+      ...strategy.steps.slice(index),
+      ...strategy.steps.slice(0, index),
+    ];
+    for (const s of orderedSteps) {
+      for (const img of s.images) {
+        void preloadMediaUrl(`/api/media/${img.file.slice("images/".length)}`);
+      }
+    }
+  }, [strategy, index]);
 
   const onWalkthroughTouchStart = (e: React.TouchEvent) => {
     if (

@@ -10,6 +10,7 @@ import { Notice } from "./components/Notice.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { Walkthrough } from "./components/Walkthrough.js";
 import { ZoomDialog } from "./components/ZoomDialog.js";
+import { clearMediaCache } from "./mediaCache.js";
 import "./styles.css";
 
 function route() {
@@ -71,6 +72,7 @@ function App() {
       setMenuOpen(false);
     };
     const expire = () => {
+      clearMediaCache();
       setAuthenticated(false);
       setExpired(true);
       setLibrary(null);
@@ -368,6 +370,7 @@ function App() {
           onSignOut={async () => {
             try {
               await api("/session", { method: "DELETE" });
+              clearMediaCache();
               setAuthenticated(false);
               setLibrary(null);
               setSyncStatus(null);
