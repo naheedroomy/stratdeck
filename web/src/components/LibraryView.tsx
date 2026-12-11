@@ -1,7 +1,37 @@
-import type { StrategySummary } from "../../../src/core/types.js";
+import type { Strategy, StrategySummary } from "../../../src/core/types.js";
 import type { Library } from "../api.js";
+import { Markdown } from "../Markdown.js";
 import { CategoryLabel } from "./CategoryLabel.js";
-import { Arrow, SearchIcon } from "./Icons.js";
+import { Arrow, ExpandIcon, SearchIcon } from "./Icons.js";
+
+export type SideTab = "attack" | "defense" | "lineups";
+
+interface LineupEntry {
+  id: string;
+  markdown: string;
+  images: { attachmentId: string; file: string }[];
+}
+
+function collectLineupEntries(strategies: Strategy[]): LineupEntry[] {
+  const entries: LineupEntry[] = [];
+  for (const strat of strategies) {
+    for (const note of strat.overview) {
+      entries.push({
+        id: `${strat.id}-${note.messageId}`,
+        markdown: note.markdown,
+        images: [],
+      });
+    }
+    for (const step of strat.steps) {
+      entries.push({
+        id: `${strat.id}-${step.id}`,
+        markdown: step.notes.map((n) => n.markdown).join("\n\n"),
+        images: step.images,
+      });
+    }
+  }
+  return entries;
+}
 
 export function LibraryView({
   library,
@@ -11,22 +41,38 @@ export function LibraryView({
   visible,
   searchBusy,
   searchError,
+  lineupStrategies,
+  lineupsBusy,
   onQueryChange,
   onSideChange,
+  onZoom,
 }: {
   library: Library | null;
   category: string;
   query: string;
-  side: string;
+  side: SideTab;
   visible: StrategySummary[];
   searchBusy: boolean;
   searchError: string;
+  lineupStrategies: Strategy[];
+  lineupsBusy: boolean;
   onQueryChange: (next: string) => void;
-  onSideChange: (next: string) => void;
+  onSideChange: (next: SideTab) => void;
+  onZoom: (url: string, label: string) => void;
 }) {
   const activeCategoryName = category
     ? library?.categories.find((item) => item.id === category)?.name
     : undefined;
+
+  const trimmedQuery = query.trim().toLocaleLowerCase();
+  const lineupEntries =
+    side === "lineups"
+      ? collectLineupEntries(lineupStrategies).filter(
+          (entry) =>
+            !trimmedQuery ||
+            entry.markdown.toLocaleLowerCase().includes(trimmedQuery),
+        )
+      : [];
 
   return (
     <>
@@ -41,14 +87,22 @@ export function LibraryView({
       </div>
       <div className="filters">
         <div className="search">
-          <label htmlFor="search">Search strategies and notes</label>
+          <label htmlFor="search">
+            {side === "lineups"
+              ? "Search lineups"
+              : "Search strategies and notes"}
+          </label>
           <div className="search-input-wrap">
             <SearchIcon />
             <input
               id="search"
               type="search"
               maxLength={200}
-              placeholder="Search names, categories, notes…"
+              placeholder={
+                side === "lineups"
+                  ? "Search lineups…"
+                  : "Search names, categories, notes…"
+              }
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
             />
@@ -66,97 +120,156 @@ export function LibraryView({
         </div>
         <fieldset>
           <legend>Side</legend>
-          {[
-            ["", "All sides"],
-            ["attack", "Attack"],
-            ["defense", "Defense"],
-          ].map(([value, label]) => (
+          {(
+            [
+              ["attack", "Attack"],
+              ["defense", "Defense"],
+              ["lineups", "Lineups"],
+            ] as const
+          ).map(([value, label]) => (
             <button
               key={value}
               aria-pressed={side === value}
               className={side === value ? "active" : ""}
-              onClick={() => onSideChange(value ?? "")}
+              onClick={() => onSideChange(value)}
             >
               {label}
             </button>
           ))}
         </fieldset>
       </div>
-      {searchError && (
-        <p className="error" role="alert">
-          {searchError} Clear the search or try another query.
-        </p>
-      )}
-      <div className="list-heading" aria-live="polite">
-        {searchBusy
-          ? "Searching notes…"
-          : `${visible.length} ${visible.length === 1 ? "strategy" : "strategies"}`}
-      </div>
-      {!searchBusy &&
-        !searchError &&
-        library &&
-        (visible.length ? (
-          <div className="strategy-list">
-            {visible.map((item) => (
-              <a
-                className="strategy-row"
-                key={item.id}
-                href={`#/strategy/${item.id}`}
-              >
-                <div className="row-main">
-                  <h2>{item.title}</h2>
-                </div>
-                <div className="row-meta">
-                  {item.syncStatus === "stale" && (
-                    <span
-                      className="tag tag-stale"
-                      title="Recent updates are syncing"
-                    >
-                      Updating…
-                    </span>
-                  )}
-                  {item.tags.map((tag) => (
-                    <span className={`tag tag-${tag}`} key={tag}>
-                      {tag}
-                    </span>
-                  ))}
-                  <span className="step-badge">
-                    {item.stepCount
-                      ? `${item.stepCount} ${item.stepCount === 1 ? "part" : "parts"}`
-                      : "Notes only"}
-                  </span>
-                  <span className="row-open">
-                    <span>Open walkthrough</span>
-                    <Arrow />
-                  </span>
-                </div>
-              </a>
-            ))}
+
+      {side === "lineups" ? (
+        <>
+          <div className="list-heading" aria-live="polite">
+            {lineupsBusy
+              ? "Loading lineups…"
+              : `${lineupEntries.length} ${lineupEntries.length === 1 ? "lineup" : "lineups"}`}
           </div>
-        ) : (
-          <section className="empty">
-            <h2>
-              {library.strategies.length
-                ? "No matching strategies"
-                : "The playbook is empty"}
-            </h2>
-            <p>
-              {library.strategies.length
-                ? "Try a different search, category, or side."
-                : "No strategies have been published yet."}
+          {!lineupsBusy &&
+            library &&
+            (lineupEntries.length ? (
+              <div className="lineups-list">
+                {lineupEntries.map((entry, idx) => (
+                  <article className="lineup-card" key={entry.id}>
+                    {entry.markdown && <Markdown text={entry.markdown} />}
+                    {entry.images.length > 0 && (
+                      <div className="lineup-images">
+                        {entry.images.map((image, i) => {
+                          const url = `/api/media/${image.file.slice("images/".length)}`;
+                          const label = `Lineup ${idx + 1}, image ${i + 1}`;
+                          return (
+                            <button
+                              key={image.attachmentId}
+                              className="image-button"
+                              aria-label={`Enlarge ${label}`}
+                              onClick={() => onZoom(url, label)}
+                            >
+                              <img src={url} alt={label} />
+                              <span className="image-zoom-badge">
+                                <ExpandIcon />
+                                <span>Enlarge</span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <section className="empty">
+                <h2>
+                  {trimmedQuery ? "No matching lineups" : "No lineups yet"}
+                </h2>
+                <p>
+                  {trimmedQuery
+                    ? "Try a different search term."
+                    : "No lineup messages have been added for this map yet."}
+                </p>
+                {trimmedQuery && (
+                  <button onClick={() => onQueryChange("")}>
+                    Clear search
+                  </button>
+                )}
+              </section>
+            ))}
+        </>
+      ) : (
+        <>
+          {searchError && (
+            <p className="error" role="alert">
+              {searchError} Clear the search or try another query.
             </p>
-            {library.strategies.length > 0 && (
-              <button
-                onClick={() => {
-                  onQueryChange("");
-                  onSideChange("");
-                }}
-              >
-                Clear search and side
-              </button>
-            )}
-          </section>
-        ))}
+          )}
+          <div className="list-heading" aria-live="polite">
+            {searchBusy
+              ? "Searching notes…"
+              : `${visible.length} ${visible.length === 1 ? "strategy" : "strategies"}`}
+          </div>
+          {!searchBusy &&
+            !searchError &&
+            library &&
+            (visible.length ? (
+              <div className="strategy-list">
+                {visible.map((item) => (
+                  <a
+                    className="strategy-row"
+                    key={item.id}
+                    href={`#/strategy/${item.id}`}
+                  >
+                    <div className="row-main">
+                      <h2>{item.title}</h2>
+                    </div>
+                    <div className="row-meta">
+                      {item.syncStatus === "stale" && (
+                        <span
+                          className="tag tag-stale"
+                          title="Recent updates are syncing"
+                        >
+                          Updating…
+                        </span>
+                      )}
+                      {item.tags.map((tag) => (
+                        <span className={`tag tag-${tag}`} key={tag}>
+                          {tag}
+                        </span>
+                      ))}
+                      <span className="step-badge">
+                        {item.stepCount
+                          ? `${item.stepCount} ${item.stepCount === 1 ? "part" : "parts"}`
+                          : "Notes only"}
+                      </span>
+                      <span className="row-open">
+                        <span>Open walkthrough</span>
+                        <Arrow />
+                      </span>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <section className="empty">
+                <h2>
+                  {library.strategies.length
+                    ? "No matching strategies"
+                    : "The playbook is empty"}
+                </h2>
+                <p>
+                  {library.strategies.length
+                    ? "Try a different search, category, or side."
+                    : "No strategies have been published yet."}
+                </p>
+                {query.trim() && (
+                  <button onClick={() => onQueryChange("")}>
+                    Clear search
+                  </button>
+                )}
+              </section>
+            ))}
+        </>
+      )}
     </>
   );
 }

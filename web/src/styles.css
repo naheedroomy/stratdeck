@@ -1837,4 +1837,26 @@ fieldset button.active { background: #342724; border-color: #67413a; color: #ffb
   max-width: 72ch;
 }
 
+/* Lineups tab feed */
+.lineups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 76ch;
+}
+.lineup-card {
+  background: #232629;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 18px 20px;
+}
+.lineup-card .markdown p:last-child {
+  margin-bottom: 0;
+}
+.lineup-images {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

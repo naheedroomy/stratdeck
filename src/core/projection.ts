@@ -19,7 +19,7 @@ export function displayTitle(sourceName:string):string {
     .replace(/\s+/g, ' ')
     .replace(/\b\p{L}/gu, c => c.toLocaleUpperCase());
 }
-export function deriveTags(name:string):('attack'|'defense')[] {const prefix=name.normalize('NFKC').trim().toLowerCase().match(/^(attack|att|defense|def)(?=$|[^\p{L}\p{N}])/u)?.[1];return prefix? [prefix.startsWith('att')?'attack':'defense']:[];}
+export function deriveTags(name:string):('attack'|'defense'|'lineups')[] {const prefix=name.normalize('NFKC').trim().toLowerCase().match(/^(attack|att|defense|def|lineups?|liuneups?)(?=$|[^\p{L}\p{N}])/u)?.[1];if(!prefix)return [];if(prefix.startsWith('att'))return ['attack'];if(prefix.startsWith('def'))return ['defense'];return ['lineups'];}
 export function isEligibleMessage(message:SourceMessage){return !message.authorBot&&!message.webhookId;}
 export function projectStrategy(input:{channelId:string;categoryId:string;position?:number;sourceName:string;messages:SourceMessage[];publishedAt?:string;warnings?:string[]}):Strategy {
  const messages=[...input.messages].filter(isEligibleMessage).sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)||compareSnowflakes(a.id,b.id));

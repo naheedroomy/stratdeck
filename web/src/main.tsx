@@ -4,7 +4,7 @@ import type { Strategy, StrategySummary } from "../../src/core/types.js";
 import { api, ApiError, type Library, type SyncStatus } from "./api.js";
 import { CategoryLabel } from "./components/CategoryLabel.js";
 import { Arrow, MenuIcon } from "./components/Icons.js";
-import { LibraryView } from "./components/LibraryView.js";
+import { LibraryView, type SideTab } from "./components/LibraryView.js";
 import { Login } from "./components/Login.js";
 import { Notice } from "./components/Notice.js";
 import { Sidebar } from "./components/Sidebar.js";
@@ -35,11 +35,13 @@ function App() {
 
   const [location, setLocation] = useState(route);
   const [category, setCategory] = useState("");
-  const [side, setSide] = useState("");
+  const [side, setSide] = useState<SideTab>("attack");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<StrategySummary[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [lineupStrategies, setLineupStrategies] = useState<Strategy[]>([]);
+  const [lineupsBusy, setLineupsBusy] = useState(false);
   const [strategy, setStrategy] = useState<Strategy | null>(null);
   const [strategyError, setStrategyError] = useState("");
   const [strategyBusy, setStrategyBusy] = useState(false);
@@ -170,7 +172,7 @@ function App() {
   }, [authenticated, location.strategy]);
 
   useEffect(() => {
-    if (!authenticated || !query.trim()) {
+    if (!authenticated || side === "lineups" || !query.trim()) {
       setResults([]);
       setSearchBusy(false);
       setSearchError("");
@@ -201,6 +203,46 @@ function App() {
       controller.abort();
     };
   }, [query, authenticated]);
+
+  const lineupTargets = (library?.strategies ?? []).filter(
+    (item) => item.categoryId === category && item.tags.includes("lineups"),
+  );
+  const lineupTargetKey = lineupTargets
+    .map((item) => `${item.id}:${item.revision}`)
+    .join(",");
+
+  useEffect(() => {
+    if (!authenticated || side !== "lineups" || location.strategy) {
+      setLineupStrategies([]);
+      setLineupsBusy(false);
+      return;
+    }
+    const ids = lineupTargetKey
+      ? lineupTargetKey.split(",").map((entry) => entry.split(":")[0]!)
+      : [];
+    if (ids.length === 0) {
+      setLineupStrategies([]);
+      setLineupsBusy(false);
+      return;
+    }
+    let active = true;
+    setLineupsBusy(true);
+    void Promise.all(
+      ids.map((id) => api<Strategy>(`/strategies/${encodeURIComponent(id)}`)),
+    )
+      .then((loaded) => {
+        if (active) setLineupStrategies(loaded);
+      })
+      .catch(() => {
+        if (active) setLineupStrategies([]);
+      })
+      .finally(() => {
+        if (active) setLineupsBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authenticated, side, location.strategy, lineupTargetKey]);
 
   const index = strategy
     ? Math.max(
@@ -282,9 +324,7 @@ function App() {
   ).sort((a, b) => a.position - b.position);
 
   const visible = (query.trim() ? results : (library?.strategies ?? [])).filter(
-    (item) =>
-      item.categoryId === category &&
-      (!side || item.tags.includes(side as "attack" | "defense")),
+    (item) => item.categoryId === category && item.tags.includes(side),
   );
 
   const activeCategoryName = library?.categories.find(
@@ -445,8 +485,11 @@ function App() {
                 visible={visible}
                 searchBusy={searchBusy}
                 searchError={searchError}
+                lineupStrategies={lineupStrategies}
+                lineupsBusy={lineupsBusy}
                 onQueryChange={setQuery}
                 onSideChange={setSide}
+                onZoom={(url, label) => setZoom({ url, label })}
               />
             )}
           </main>

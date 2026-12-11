@@ -11,6 +11,9 @@ it('normalizes att display titles without redundant prefix or changing source na
  expect(deriveTags('𝗔𝗧𝗧')).toEqual(['attack']);
  expect(deriveTags('default')).toEqual([]);
  expect(deriveTags('attic')).toEqual([]);
+ expect(deriveTags('lineups')).toEqual(['lineups']);
+ expect(deriveTags('liuneups')).toEqual(['lineups']);
+ expect(deriveTags('LINEUPS')).toEqual(['lineups']);
  expect(displayTitle('𝗔𝗧𝗧-a-default')).toBe('A Default');
  expect(displayTitle('𝗗𝗘𝗙-a-default')).toBe('A Default');
  expect(displayTitle('𝗔𝗧𝗧')).toBe('Attack');
