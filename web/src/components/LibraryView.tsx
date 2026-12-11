@@ -221,8 +221,9 @@ export function LibraryView({
                   const initialStep = item.stepCount ? "1" : "notes";
                   const href = buildStrategyPath(
                     activeCategory,
-                    item.id,
+                    item,
                     initialStep,
+                    side,
                   );
                   return (
                     <a

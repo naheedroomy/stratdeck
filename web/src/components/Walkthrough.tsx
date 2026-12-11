@@ -333,7 +333,12 @@ export function Walkthrough({
               <nav className="steps" aria-label="Walkthrough sections">
                 <a
                   ref={notesSelected ? activeStepRef : undefined}
-                  href={buildStrategyPath(activeCategory, strategy.id, "notes")}
+                  href={buildStrategyPath(
+                    activeCategory,
+                    strategy,
+                    "notes",
+                    backSide,
+                  )}
                   aria-current={notesSelected ? "step" : undefined}
                   onClick={spaClick(() => onNavigate(strategy.id, "notes"))}
                 >
@@ -346,7 +351,12 @@ export function Walkthrough({
                       key={item.id}
                       ref={item.id === step?.id ? activeStepRef : undefined}
                       aria-current={item.id === step?.id ? "step" : undefined}
-                      href={buildStrategyPath(activeCategory, strategy.id, num)}
+                      href={buildStrategyPath(
+                        activeCategory,
+                        strategy,
+                        num,
+                        backSide,
+                      )}
                       className="step-num-tab"
                       onClick={spaClick(() => onNavigate(strategy.id, num))}
                     >

@@ -89,15 +89,23 @@ function App() {
         pushPath(buildLibraryPath(cat, side), replace);
         return;
       }
-      const stratCatId =
+      const stratObj =
         strategyRef.current?.id === strategyId
-          ? strategyRef.current.categoryId
-          : (libraryRef.current?.strategies.find((s) => s.id === strategyId)
-              ?.categoryId ?? category);
+          ? strategyRef.current
+          : libraryRef.current?.strategies.find((s) => s.id === strategyId);
+      const stratCatId = stratObj?.categoryId ?? category;
       const cat = libraryRef.current?.categories.find(
         (c) => c.id === stratCatId,
       );
-      pushPath(buildStrategyPath(cat, strategyId, step), replace);
+      pushPath(
+        buildStrategyPath(
+          cat,
+          stratObj ?? { id: strategyId, title: "" },
+          step,
+          side,
+        ),
+        replace,
+      );
     },
     [category, side, pushPath],
   );
@@ -229,8 +237,9 @@ function App() {
             const canonicalStep = notesSelected ? "notes" : String(index + 1);
             const canonical = buildStrategyPath(
               catObj,
-              value.id,
+              value,
               canonicalStep,
+              side,
             );
             if (window.location.pathname + window.location.hash !== canonical) {
               window.history.replaceState(null, "", canonical);

@@ -1,4 +1,4 @@
-import type { Category, Strategy } from "../../src/core/types.js";
+import type { Category, Strategy, StrategySummary } from "../../src/core/types.js";
 import { parseCategoryName } from "./agents.js";
 
 export type SideTab = "attack" | "defense" | "lineups";
@@ -12,17 +12,37 @@ export interface AppRoute {
 
 const SIDES = new Set<string>(["attack", "defense", "lineups"]);
 
-export function slugifyCategory(category: Pick<Category, "id" | "name">): string {
-  const label = parseCategoryName(category.name).label;
-  const slug = label
+function toSlug(text: string): string {
+  return text
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+export function slugifyCategory(category: Pick<Category, "id" | "name">): string {
+  const slug = toSlug(parseCategoryName(category.name).label);
   return slug ? `${slug}-${category.id}` : category.id;
 }
 
-function extractCategoryId(segment: string): string {
+export function slugifyStrategy(
+  strategy: Pick<StrategySummary, "id" | "title">,
+): string {
+  const slug = toSlug(strategy.title);
+  return slug ? `${slug}-${strategy.id}` : strategy.id;
+}
+
+export function strategySide(
+  tags: readonly string[] | undefined,
+  fallback: SideTab = "attack",
+): SideTab {
+  if (tags?.includes("defense")) return "defense";
+  if (tags?.includes("lineups")) return "lineups";
+  if (tags?.includes("attack")) return "attack";
+  return fallback;
+}
+
+function extractSnowflake(segment: string): string {
   const decoded = decodeURIComponent(segment);
   const trailing = decoded.match(/(?:^|-)(\d+)$/);
   return trailing?.[1] ?? "";
@@ -43,9 +63,9 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
     return { categoryId: "", side: "attack", strategyId: "", step: "" };
   }
 
-  // /strategy/:id(/:step or /step/:step)
+  // Legacy /strategy/:id(/:step or /step/:step)
   if (parts[0] === "strategy" && parts[1]) {
-    const strategyId = decodeURIComponent(parts[1]);
+    const strategyId = extractSnowflake(parts[1]) || decodeURIComponent(parts[1]);
     const step =
       parts[2] === "step" && parts[3]
         ? decodeURIComponent(parts[3])
@@ -55,14 +75,14 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
     return { categoryId: "", side: "attack", strategyId, step };
   }
 
-  const categoryId = extractCategoryId(parts[0]!);
+  const categoryId = extractSnowflake(parts[0]!);
   if (!categoryId) {
     return { categoryId: "", side: "attack", strategyId: "", step: "" };
   }
 
-  // /:catSegment/strategy/:id(/:step)
+  // Legacy /:catSegment/strategy/:id(/:step)
   if (parts[1] === "strategy" && parts[2]) {
-    const strategyId = decodeURIComponent(parts[2]);
+    const strategyId = extractSnowflake(parts[2]) || decodeURIComponent(parts[2]);
     const step =
       parts[3] === "step" && parts[4]
         ? decodeURIComponent(parts[4])
@@ -72,9 +92,15 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
     return { categoryId, side: "attack", strategyId, step };
   }
 
-  // /:catSegment/:side
+  // /:catSegment/:side(/:stratSlug-id(/:step))
   const maybeSide = parts[1]?.toLowerCase() ?? "";
   const side: SideTab = SIDES.has(maybeSide) ? (maybeSide as SideTab) : "attack";
+  if (SIDES.has(maybeSide) && parts[2]) {
+    const strategyId = extractSnowflake(parts[2]) || decodeURIComponent(parts[2]);
+    const step = parts[3] ? decodeURIComponent(parts[3]) : "";
+    return { categoryId, side, strategyId, step };
+  }
+
   return { categoryId, side, strategyId: "", step: "" };
 }
 
@@ -88,13 +114,17 @@ export function buildLibraryPath(
 
 export function buildStrategyPath(
   category: Pick<Category, "id" | "name"> | undefined,
-  strategyId: string,
+  strategy: Pick<StrategySummary, "id" | "title"> & {
+    tags?: readonly string[];
+  },
   step?: string,
+  fallbackSide: SideTab = "attack",
 ): string {
-  const idPart = encodeURIComponent(strategyId);
+  const stratSegment = encodeURIComponent(slugifyStrategy(strategy));
   const stepPart = step ? `/${encodeURIComponent(step)}` : "";
-  if (!category) return `/strategy/${idPart}${stepPart}`;
-  return `/${slugifyCategory(category)}/strategy/${idPart}${stepPart}`;
+  if (!category) return `/strategy/${stratSegment}${stepPart}`;
+  const side = strategySide(strategy.tags, fallbackSide);
+  return `/${slugifyCategory(category)}/${side}/${stratSegment}${stepPart}`;
 }
 
 export function resolveStepSelection(
