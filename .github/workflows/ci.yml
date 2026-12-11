@@ -61,14 +61,43 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
-          SITE_PASSWORD_RECORD: ${{ secrets.SITE_PASSWORD_RECORD }}
+          SITE_PASSWORD_RECORD: ${{ secrets.SITE_PASSWORD_RECORD || vars.SITE_PASSWORD_RECORD }}
         run: |
           set -euo pipefail
           umask 077
           test -n "$SITE_PASSWORD_RECORD"
           password_file=$(mktemp)
           trap 'rm -f "$password_file"' EXIT
-          printf '%s' "$SITE_PASSWORD_RECORD" > "$password_file"
+          PASSWORD_OUT="$password_file" node -e '
+            const crypto = require("node:crypto");
+            const fs = require("node:fs");
+            const raw = process.env.SITE_PASSWORD_RECORD ?? "";
+            if (!raw) process.exit(1);
+            let record = null;
+            try {
+              const parsed = JSON.parse(raw);
+              if (
+                parsed &&
+                typeof parsed === "object" &&
+                !Array.isArray(parsed) &&
+                Object.keys(parsed).sort().join(",") === "hash,salt,version" &&
+                Number.isSafeInteger(parsed.version) &&
+                parsed.version >= 1 &&
+                typeof parsed.salt === "string" &&
+                /^[a-f0-9]{32}$/.test(parsed.salt) &&
+                typeof parsed.hash === "string" &&
+                /^[a-f0-9]{128}$/.test(parsed.hash)
+              ) {
+                record = parsed;
+              }
+            } catch {}
+            if (!record) {
+              const salt = crypto.createHash("sha256").update("stratdeck:site-password:v1:" + raw).digest().subarray(0, 16);
+              const hash = crypto.scryptSync(raw, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+              record = { version: 1, salt: salt.toString("hex"), hash: hash.toString("hex") };
+            }
+            fs.writeFileSync(process.env.PASSWORD_OUT, JSON.stringify(record), { mode: 0o600 });
+          '
           scp -P "$VPS_PORT" -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" "$password_file" "$VPS_USER@$VPS_HOST:/opt/stratdeck/incoming/password.json"
           ssh -p "$VPS_PORT" -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" "$VPS_USER@$VPS_HOST" 'sudo -n /opt/stratdeck/config/install-password'
           scp -P "$VPS_PORT" -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" release.tar "$VPS_USER@$VPS_HOST:/opt/stratdeck/incoming/release.tar"
