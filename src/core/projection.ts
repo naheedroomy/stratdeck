@@ -23,13 +23,24 @@ export function deriveTags(name:string):('attack'|'defense')[] {const prefix=nam
 export function isEligibleMessage(message:SourceMessage){return !message.authorBot&&!message.webhookId;}
 export function projectStrategy(input:{channelId:string;categoryId:string;position?:number;sourceName:string;messages:SourceMessage[];publishedAt?:string;warnings?:string[]}):Strategy {
  const messages=[...input.messages].filter(isEligibleMessage).sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)||compareSnowflakes(a.id,b.id));
- const overview:Strategy['overview']=[],steps:Strategy['steps']=[]; let active:Strategy['steps'][number]|undefined;
- for(const message of messages){const pics=message.attachments.filter(a=>isImage(a.contentType,a.filename));const imageBearing=message.attachments.some(a=>isImageAttachment(a.contentType,a.filename));
-   if(imageBearing){ active={id:message.id,messageIds:[message.id],notes:message.content.trim()?[{messageId:message.id,markdown:message.content}]:[],images:pics.map(a=>({attachmentId:a.id,file:`images/${'0'.repeat(64)}.${extension(a.filename,a.contentType)}`}))}; steps.push(active); continue; }
-   if(!message.content.trim()) continue;
-   const note={messageId:message.id,markdown:message.content};if(active){active.messageIds.push(message.id);active.notes.push(note);}else overview.push(note);
+ const overview:Strategy['overview']=[],steps:Strategy['steps']=[];
+ const meaningful=messages.filter(m=>Boolean(m.content.trim())||m.attachments.some(a=>isImageAttachment(a.contentType,a.filename)));
+ for(let i=0;i<meaningful.length;i++){
+   const message=meaningful[i]!;
+   const pics=message.attachments.filter(a=>isImage(a.contentType,a.filename));
+   const imageBearing=message.attachments.some(a=>isImageAttachment(a.contentType,a.filename));
+   if(i===0&&!imageBearing){
+     overview.push({messageId:message.id,markdown:message.content});
+     continue;
+   }
+   steps.push({
+     id:message.id,
+     messageIds:[message.id],
+     notes:message.content.trim()?[{messageId:message.id,markdown:message.content}]:[],
+     images:pics.map(a=>({attachmentId:a.id,file:`images/${'0'.repeat(64)}.${extension(a.filename,a.contentType)}`})),
+   });
  }
- const publishedAt=input.publishedAt??new Date().toISOString(); const stableMessages=messages.map(m=>({...m,attachments:m.attachments.map(({url:_url,...metadata})=>metadata)}));const revision=createHash('sha256').update(JSON.stringify({channelId:input.channelId,categoryId:input.categoryId,position:input.position??0,sourceName:input.sourceName,messages:stableMessages})).digest('hex');
+ const publishedAt=input.publishedAt??new Date().toISOString(); const stableMessages=messages.map(m=>({...m,attachments:m.attachments.map(({url:_url,...metadata})=>metadata)}));const revision=createHash('sha256').update(JSON.stringify({projectionVersion:2,channelId:input.channelId,categoryId:input.categoryId,position:input.position??0,sourceName:input.sourceName,messages:stableMessages})).digest('hex');
  const sourceUpdatedAt=messages.reduce<string|null>((latest,m)=>{const updated=m.editedAt??m.createdAt;return latest===null||updated>latest?updated:latest;},null);
  return {id:input.channelId,categoryId:input.categoryId,position:input.position??0,sourceName:input.sourceName,title:displayTitle(input.sourceName),tags:deriveTags(input.sourceName),overview,steps,sourceMessages:messages.map(m=>({...m,attachments:m.attachments.map(({url: _privateUrl,...metadata})=>metadata)})),revision,sourceUpdatedAt,syncStatus:'current',publishedAt,warnings:input.warnings??[],available:true};
 }

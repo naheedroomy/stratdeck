@@ -11,8 +11,8 @@ import {
 } from "./Icons.js";
 import { Notice } from "./Notice.js";
 
-function stepLabel(index: number) {
-  return `Step ${index + 1}`;
+function itemLabel(index: number) {
+  return String(index + 1);
 }
 
 function StepImage({
@@ -256,8 +256,8 @@ export function Walkthrough({
                   <h2>Walkthrough</h2>
                   <span className="walkthrough-hint">
                     {notesSelected
-                      ? "Notes overview"
-                      : `Step ${index + 1} of ${strategy.steps.length}`}
+                      ? "Notes"
+                      : `${index + 1} of ${strategy.steps.length}`}
                   </span>
                 </div>
                 <span className="walkthrough-counter">
@@ -280,11 +280,9 @@ export function Walkthrough({
                     ref={item.id === step?.id ? activeStepRef : undefined}
                     aria-current={item.id === step?.id ? "step" : undefined}
                     href={`#/strategy/${strategy.id}/step/${item.id}`}
+                    className="step-num-tab"
                   >
-                    <span className="step-number" aria-hidden="true">
-                      {i + 1}
-                    </span>
-                    <span>{stepLabel(i)}</span>
+                    <span>{itemLabel(i)}</span>
                   </a>
                 ))}
               </nav>
@@ -304,38 +302,44 @@ export function Walkthrough({
                       ))
                     ) : (
                       <p className="muted">
-                        No opening notes for this strategy. Select Step 1 to
-                        start the walkthrough.
+                        No opening notes for this strategy. Select 1 to start.
                       </p>
                     )}
                   </section>
                 )}
                 {step && (
-                  <div className="step-content" key={step.id}>
-                    <div className="images">
-                      {step.images.map((image, i) => (
-                        <StepImage
-                          key={image.attachmentId}
-                          file={image.file}
-                          label={`${stepLabel(index)}, image ${i + 1}`}
-                          onZoom={onZoom}
-                        />
-                      ))}
-                    </div>
-                    <div className="step-notes">
-                      <h3>{stepLabel(index)} notes</h3>
-                      {step.notes.length ? (
-                        step.notes.map((note) => (
+                  <div
+                    className={`step-content ${
+                      step.images.length === 0
+                        ? "step-content-text-only"
+                        : step.notes.length === 0
+                          ? "step-content-images-only"
+                          : ""
+                    }`}
+                    key={step.id}
+                  >
+                    {step.images.length > 0 && (
+                      <div className="images">
+                        {step.images.map((image, i) => (
+                          <StepImage
+                            key={image.attachmentId}
+                            file={image.file}
+                            label={`#${itemLabel(index)}, image ${i + 1}`}
+                            onZoom={onZoom}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {step.notes.length > 0 && (
+                      <div className="step-notes">
+                        {step.images.length > 0 && <h3>Notes</h3>}
+                        {step.notes.map((note) => (
                           <div className="note" key={note.messageId}>
                             <Markdown text={note.markdown} />
                           </div>
-                        ))
-                      ) : (
-                        <p className="muted">
-                          No accompanying notes for this step.
-                        </p>
-                      )}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -344,7 +348,7 @@ export function Walkthrough({
                   disabled={notesSelected}
                   onClick={() => onChangeStep(-1)}
                 >
-                  {!notesSelected && index === 0 ? "Notes" : "Previous step"}
+                  {!notesSelected && index === 0 ? "Notes" : "Previous"}
                 </button>
                 <span className="muted">
                   Use left / right arrow keys or swipe
@@ -354,13 +358,13 @@ export function Walkthrough({
                   disabled={!notesSelected && index >= strategy.steps.length - 1}
                   onClick={() => onChangeStep(1)}
                 >
-                  {notesSelected ? "Step 1" : "Next step"}
+                  {notesSelected ? "1" : "Next"}
                 </button>
               </div>
               <div
                 className="mobile-step-dock"
                 role="navigation"
-                aria-label="Step navigation"
+                aria-label="Walkthrough navigation"
               >
                 <button
                   type="button"
@@ -368,9 +372,7 @@ export function Walkthrough({
                   disabled={notesSelected}
                   onClick={() => onChangeStep(-1)}
                   aria-label={
-                    !notesSelected && index === 0
-                      ? "Go to notes"
-                      : "Previous step"
+                    !notesSelected && index === 0 ? "Go to notes" : "Previous"
                   }
                 >
                   <Arrow back />
@@ -378,12 +380,12 @@ export function Walkthrough({
                 </button>
                 <div className="dock-indicator">
                   <span className="dock-step-name">
-                    {notesSelected ? "Notes" : `Step ${index + 1}`}
+                    {notesSelected ? "Notes" : itemLabel(index)}
                   </span>
                   {strategy.steps.length > 0 && (
                     <span className="dock-step-count">
                       {notesSelected
-                        ? `${strategy.steps.length} steps`
+                        ? `${strategy.steps.length} ${strategy.steps.length === 1 ? "part" : "parts"}`
                         : `${index + 1} / ${strategy.steps.length}`}
                     </span>
                   )}
@@ -393,9 +395,9 @@ export function Walkthrough({
                   className="dock-btn primary"
                   disabled={!notesSelected && index >= strategy.steps.length - 1}
                   onClick={() => onChangeStep(1)}
-                  aria-label={notesSelected ? "Start step 1" : "Next step"}
+                  aria-label={notesSelected ? "Start 1" : "Next"}
                 >
-                  <span>{notesSelected ? "Step 1" : "Next"}</span>
+                  <span>{notesSelected ? "1" : "Next"}</span>
                   <Arrow />
                 </button>
               </div>

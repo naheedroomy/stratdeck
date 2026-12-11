@@ -122,7 +122,7 @@ export function LibraryView({
                   ))}
                   <span className="step-badge">
                     {item.stepCount
-                      ? `${item.stepCount} ${item.stepCount === 1 ? "step" : "steps"}`
+                      ? `${item.stepCount} ${item.stepCount === 1 ? "part" : "parts"}`
                       : "Notes only"}
                   </span>
                   <span className="row-open">

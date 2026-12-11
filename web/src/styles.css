@@ -1822,4 +1822,19 @@ fieldset button.active { background: #342724; border-color: #67413a; color: #ffb
   text-transform: none;
 }
 
+/* Numeric walkthrough tabs and single-column text-only / image-only slides */
+.steps a.step-num-tab {
+  min-width: 44px;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.step-content.step-content-text-only,
+.step-content.step-content-images-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+.step-content.step-content-text-only .step-notes {
+  position: static;
+  max-width: 72ch;
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
