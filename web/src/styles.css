@@ -1859,4 +1859,40 @@ fieldset button.active { background: #342724; border-color: #67413a; color: #ffb
   margin-top: 14px;
 }
 
+/* Copy link button */
+.library-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.library-heading h1 {
+  margin-bottom: 0;
+}
+.copy-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.copy-link-btn:hover {
+  color: var(--ink);
+  background: #232629;
+  border-color: #505459;
+}
+.copy-link-btn.copied {
+  color: #8ee092;
+  border-color: rgba(108, 192, 112, 0.45);
+  background: rgba(108, 192, 112, 0.1);
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

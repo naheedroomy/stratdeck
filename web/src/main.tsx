@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Strategy, StrategySummary } from "../../src/core/types.js";
+import { parseCategoryName } from "./agents.js";
 import { api, ApiError, type Library, type SyncStatus } from "./api.js";
 import { CategoryLabel } from "./components/CategoryLabel.js";
 import { Arrow, MenuIcon } from "./components/Icons.js";
@@ -378,6 +379,38 @@ function App() {
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   }, [changeStep, zoom]);
+
+  useEffect(() => {
+    if (authenticated === false) {
+      document.title = "Team stratbook";
+      return;
+    }
+    if (!authenticated) {
+      document.title = "Stratdeck";
+      return;
+    }
+    const cat = library?.categories.find(
+      (item) => item.id === (strategy?.categoryId || category),
+    );
+    const mapLabel = cat ? parseCategoryName(cat.name).label : "";
+    if (strategy && !unavailable) {
+      const slide = strategy.steps.length
+        ? notesSelected
+          ? "Notes"
+          : String(index + 1)
+        : "";
+      const titlePart = slide ? `${strategy.title} (${slide})` : strategy.title;
+      document.title = mapLabel
+        ? `${titlePart} · ${mapLabel} — Stratdeck`
+        : `${titlePart} — Stratdeck`;
+      return;
+    }
+    const sideLabel =
+      side === "defense" ? "Defense" : side === "lineups" ? "Lineups" : "Attack";
+    document.title = mapLabel
+      ? `${mapLabel} · ${sideLabel} — Stratdeck`
+      : "Stratdeck";
+  }, [authenticated, library, category, side, strategy, unavailable, notesSelected, index]);
 
   if (authenticated === null) {
     return (

@@ -11,6 +11,7 @@ import {
   type SideTab,
 } from "../router.js";
 import { CategoryLabel } from "./CategoryLabel.js";
+import { CopyLinkButton } from "./CopyLinkButton.js";
 import {
   Arrow,
   ChevronDown,
@@ -249,6 +250,7 @@ export function Walkthrough({
             </div>
           )}
         </div>
+        {strategy && !unavailable && <CopyLinkButton />}
       </div>
       {strategyBusy && <p role="status">Loading walkthrough…</p>}
       {strategyError && (

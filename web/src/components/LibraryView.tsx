@@ -3,6 +3,7 @@ import type { Library } from "../api.js";
 import { Markdown } from "../Markdown.js";
 import { buildStrategyPath, type SideTab } from "../router.js";
 import { CategoryLabel } from "./CategoryLabel.js";
+import { CopyLinkButton } from "./CopyLinkButton.js";
 import { Arrow, ExpandIcon, SearchIcon } from "./Icons.js";
 
 export type { SideTab };
@@ -88,6 +89,7 @@ export function LibraryView({
             "Strategies"
           )}
         </h1>
+        {activeCategoryName && <CopyLinkButton />}
       </div>
       <div className="filters">
         <div className="search">
