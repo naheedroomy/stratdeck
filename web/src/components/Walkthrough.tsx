@@ -4,6 +4,12 @@ import type { Strategy, StrategySummary } from "../../../src/core/types.js";
 import type { Library } from "../api.js";
 import { Markdown } from "../Markdown.js";
 import { getCachedMediaUrl, preloadMediaUrl } from "../mediaCache.js";
+import {
+  buildLibraryPath,
+  buildStrategyPath,
+  resolveStepSelection,
+  type SideTab,
+} from "../router.js";
 import { CategoryLabel } from "./CategoryLabel.js";
 import {
   Arrow,
@@ -77,6 +83,8 @@ export function Walkthrough({
   strategyError,
   unavailable,
   updated,
+  backSide,
+  onBack,
   onNavigate,
   onChangeStep,
   onRefresh,
@@ -91,6 +99,8 @@ export function Walkthrough({
   strategyError: string;
   unavailable: boolean;
   updated: boolean;
+  backSide: SideTab;
+  onBack: () => void;
   onNavigate: (strategy?: string, step?: string) => void;
   onChangeStep: (offset: number) => void;
   onRefresh: () => void;
@@ -111,13 +121,7 @@ export function Walkthrough({
     }
   }, [stepParam]);
 
-  const index = strategy
-    ? Math.max(
-        0,
-        strategy.steps.findIndex((item) => item.id === stepParam),
-      )
-    : 0;
-  const notesSelected = stepParam === "notes" || !strategy?.steps.length;
+  const { notesSelected, index } = resolveStepSelection(strategy, stepParam);
   const step = notesSelected ? undefined : strategy?.steps[index];
 
   useEffect(() => {
@@ -169,15 +173,36 @@ export function Walkthrough({
     }
   };
 
-  const categoryName = strategy
-    ? library?.categories.find((item) => item.id === strategy.categoryId)?.name
+  const activeCategory = strategy
+    ? library?.categories.find((item) => item.id === strategy.categoryId)
     : undefined;
+  const categoryName = activeCategory?.name;
+  const backHref = buildLibraryPath(activeCategory, backSide);
+
+  const spaClick =
+    (handler: () => void) => (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.button === 0
+      ) {
+        event.preventDefault();
+        handler();
+      }
+    };
 
   return (
     <>
       <div className="strategy-top-nav">
         <div className="strategy-nav-left">
-          <a href="#/" className="back" aria-label="Back to playbook">
+          <a
+            href={backHref}
+            className="back"
+            aria-label="Back to playbook"
+            onClick={spaClick(onBack)}
+          >
             <Arrow back />
             <span>Playbook</span>
           </a>
@@ -228,13 +253,18 @@ export function Walkthrough({
       {strategyBusy && <p role="status">Loading walkthrough…</p>}
       {strategyError && (
         <Notice>
-          {strategyError} <a href="#/">Return to library</a>
+          {strategyError}{" "}
+          <a href={backHref} onClick={spaClick(onBack)}>
+            Return to library
+          </a>
         </Notice>
       )}
       {unavailable && (
         <Notice>
           This strategy is no longer available.{" "}
-          <a href="#/">Return to library</a>
+          <a href={backHref} onClick={spaClick(onBack)}>
+            Return to library
+          </a>
         </Notice>
       )}
       {strategy && !unavailable && (
@@ -303,22 +333,27 @@ export function Walkthrough({
               <nav className="steps" aria-label="Walkthrough sections">
                 <a
                   ref={notesSelected ? activeStepRef : undefined}
-                  href={`#/strategy/${strategy.id}/step/notes`}
+                  href={buildStrategyPath(activeCategory, strategy.id, "notes")}
                   aria-current={notesSelected ? "step" : undefined}
+                  onClick={spaClick(() => onNavigate(strategy.id, "notes"))}
                 >
                   <span>Notes</span>
                 </a>
-                {strategy.steps.map((item, i) => (
-                  <a
-                    key={item.id}
-                    ref={item.id === step?.id ? activeStepRef : undefined}
-                    aria-current={item.id === step?.id ? "step" : undefined}
-                    href={`#/strategy/${strategy.id}/step/${item.id}`}
-                    className="step-num-tab"
-                  >
-                    <span>{itemLabel(i)}</span>
-                  </a>
-                ))}
+                {strategy.steps.map((item, i) => {
+                  const num = itemLabel(i);
+                  return (
+                    <a
+                      key={item.id}
+                      ref={item.id === step?.id ? activeStepRef : undefined}
+                      aria-current={item.id === step?.id ? "step" : undefined}
+                      href={buildStrategyPath(activeCategory, strategy.id, num)}
+                      className="step-num-tab"
+                      onClick={spaClick(() => onNavigate(strategy.id, num))}
+                    >
+                      <span>{num}</span>
+                    </a>
+                  );
+                })}
               </nav>
               <div
                 className="walkthrough-interactive"

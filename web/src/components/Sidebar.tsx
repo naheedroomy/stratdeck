@@ -24,6 +24,7 @@ export function Sidebar({
   menuOpen,
   syncStatus,
   onSelectCategory,
+  onGoHome,
   onCloseMenu,
   onSignOut,
 }: {
@@ -33,6 +34,7 @@ export function Sidebar({
   menuOpen: boolean;
   syncStatus: SyncStatus | null;
   onSelectCategory: (id: string) => void;
+  onGoHome: () => void;
   onCloseMenu: () => void;
   onSignOut: () => void;
 }) {
@@ -65,7 +67,23 @@ export function Sidebar({
       aria-label="Navigation sidebar"
     >
       <div className="sidebar-header">
-        <a className="wordmark" href="#/" onClick={onCloseMenu}>
+        <a
+          className="wordmark"
+          href="/"
+          onClick={(event) => {
+            if (
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey &&
+              event.button === 0
+            ) {
+              event.preventDefault();
+              onGoHome();
+            }
+            onCloseMenu();
+          }}
+        >
           Stratdeck
         </a>
         <button

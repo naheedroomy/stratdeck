@@ -1,10 +1,11 @@
 import type { Strategy, StrategySummary } from "../../../src/core/types.js";
 import type { Library } from "../api.js";
 import { Markdown } from "../Markdown.js";
+import { buildStrategyPath, type SideTab } from "../router.js";
 import { CategoryLabel } from "./CategoryLabel.js";
 import { Arrow, ExpandIcon, SearchIcon } from "./Icons.js";
 
-export type SideTab = "attack" | "defense" | "lineups";
+export type { SideTab };
 
 interface LineupEntry {
   id: string;
@@ -45,6 +46,7 @@ export function LibraryView({
   lineupsBusy,
   onQueryChange,
   onSideChange,
+  onOpenStrategy,
   onZoom,
 }: {
   library: Library | null;
@@ -58,11 +60,13 @@ export function LibraryView({
   lineupsBusy: boolean;
   onQueryChange: (next: string) => void;
   onSideChange: (next: SideTab) => void;
+  onOpenStrategy: (strategyId: string, step?: string) => void;
   onZoom: (url: string, label: string) => void;
 }) {
-  const activeCategoryName = category
-    ? library?.categories.find((item) => item.id === category)?.name
+  const activeCategory = category
+    ? library?.categories.find((item) => item.id === category)
     : undefined;
+  const activeCategoryName = activeCategory?.name;
 
   const trimmedQuery = query.trim().toLocaleLowerCase();
   const lineupEntries =
@@ -213,41 +217,61 @@ export function LibraryView({
             library &&
             (visible.length ? (
               <div className="strategy-list">
-                {visible.map((item) => (
-                  <a
-                    className="strategy-row"
-                    key={item.id}
-                    href={`#/strategy/${item.id}`}
-                  >
-                    <div className="row-main">
-                      <h2>{item.title}</h2>
-                    </div>
-                    <div className="row-meta">
-                      {item.syncStatus === "stale" && (
-                        <span
-                          className="tag tag-stale"
-                          title="Recent updates are syncing"
-                        >
-                          Updating…
+                {visible.map((item) => {
+                  const initialStep = item.stepCount ? "1" : "notes";
+                  const href = buildStrategyPath(
+                    activeCategory,
+                    item.id,
+                    initialStep,
+                  );
+                  return (
+                    <a
+                      className="strategy-row"
+                      key={item.id}
+                      href={href}
+                      onClick={(event) => {
+                        if (
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.shiftKey &&
+                          !event.altKey &&
+                          event.button === 0
+                        ) {
+                          event.preventDefault();
+                          onOpenStrategy(item.id, initialStep);
+                        }
+                      }}
+                    >
+                      <div className="row-main">
+                        <h2>{item.title}</h2>
+                      </div>
+                      <div className="row-meta">
+                        {item.syncStatus === "stale" && (
+                          <span
+                            className="tag tag-stale"
+                            title="Recent updates are syncing"
+                          >
+                            Updating…
+                          </span>
+                        )}
+                        {item.tags.map((tag) => (
+                          <span className={`tag tag-${tag}`} key={tag}>
+                            {tag}
+                          </span>
+                        ))}
+                        <span className="step-badge">
+                          {item.stepCount
+                            ? `${item.stepCount} ${item.stepCount === 1 ? "part" : "parts"}`
+                            : "Notes only"}
                         </span>
-                      )}
-                      {item.tags.map((tag) => (
-                        <span className={`tag tag-${tag}`} key={tag}>
-                          {tag}
+                        <span className="row-open">
+                          <span>Open walkthrough</span>
+                          <Arrow />
                         </span>
-                      ))}
-                      <span className="step-badge">
-                        {item.stepCount
-                          ? `${item.stepCount} ${item.stepCount === 1 ? "part" : "parts"}`
-                          : "Notes only"}
-                      </span>
-                      <span className="row-open">
-                        <span>Open walkthrough</span>
-                        <Arrow />
-                      </span>
-                    </div>
-                  </a>
-                ))}
+                      </div>
+                    </a>
+                  );
+                })}
               </div>
             ) : (
               <section className="empty">
