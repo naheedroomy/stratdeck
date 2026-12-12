@@ -2,6 +2,7 @@ import type { Strategy, StrategySummary } from "../../../src/core/types.js";
 import type { Library } from "../api.js";
 import { Markdown } from "../Markdown.js";
 import { buildStrategyPath, type SideTab } from "../router.js";
+import { extractYouTubeLinks } from "../youtube.js";
 import { CategoryLabel } from "./CategoryLabel.js";
 import { CopyLinkButton } from "./CopyLinkButton.js";
 import { Arrow, ExpandIcon, SearchIcon } from "./Icons.js";
@@ -156,33 +157,70 @@ export function LibraryView({
             library &&
             (lineupEntries.length ? (
               <div className="lineups-list">
-                {lineupEntries.map((entry, idx) => (
-                  <article className="lineup-card" key={entry.id}>
-                    {entry.markdown && <Markdown text={entry.markdown} />}
-                    {entry.images.length > 0 && (
-                      <div className="lineup-images">
-                        {entry.images.map((image, i) => {
-                          const url = `/api/media/${image.file.slice("images/".length)}`;
-                          const label = `Lineup ${idx + 1}, image ${i + 1}`;
-                          return (
-                            <button
-                              key={image.attachmentId}
-                              className="image-button"
-                              aria-label={`Enlarge ${label}`}
-                              onClick={() => onZoom(url, label)}
+                {lineupEntries.map((entry, idx) => {
+                  const videos = extractYouTubeLinks(entry.markdown);
+                  return (
+                    <article className="lineup-card" key={entry.id}>
+                      {entry.markdown && <Markdown text={entry.markdown} />}
+                      {videos.length > 0 && (
+                        <div className="yt-thumbs">
+                          {videos.map((video) => (
+                            <a
+                              key={video.id}
+                              className="yt-thumb"
+                              href={video.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label="Watch lineup video on YouTube"
                             >
-                              <img src={url} alt={label} />
-                              <span className="image-zoom-badge">
-                                <ExpandIcon />
-                                <span>Enlarge</span>
+                              <img
+                                src={video.thumbnail}
+                                alt="YouTube video thumbnail"
+                                loading="lazy"
+                                decoding="async"
+                                onError={(event) => {
+                                  event.currentTarget.closest("a")?.remove();
+                                }}
+                              />
+                              <span className="yt-play" aria-hidden="true">
+                                <svg
+                                  width="20"
+                                  height="20"
+                                  viewBox="0 0 24 24"
+                                  fill="currentColor"
+                                >
+                                  <path d="M8 5.14v13.72L19 12 8 5.14z" />
+                                </svg>
                               </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </article>
-                ))}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {entry.images.length > 0 && (
+                        <div className="lineup-images">
+                          {entry.images.map((image, i) => {
+                            const url = `/api/media/${image.file.slice("images/".length)}`;
+                            const label = `Lineup ${idx + 1}, image ${i + 1}`;
+                            return (
+                              <button
+                                key={image.attachmentId}
+                                className="image-button"
+                                aria-label={`Enlarge ${label}`}
+                                onClick={() => onZoom(url, label)}
+                              >
+                                <img src={url} alt={label} />
+                                <span className="image-zoom-badge">
+                                  <ExpandIcon />
+                                  <span>Enlarge</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             ) : (
               <section className="empty">
