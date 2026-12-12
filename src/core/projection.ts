@@ -20,7 +20,7 @@ export function displayTitle(sourceName:string):string {
     .replace(/\b\p{L}/gu, c => c.toLocaleUpperCase());
 }
 export function deriveTags(name:string):('attack'|'defense'|'lineups')[] {const prefix=name.normalize('NFKC').trim().toLowerCase().match(/^(attack|att|defense|def|lineups?|liuneups?)(?=$|[^\p{L}\p{N}])/u)?.[1];if(!prefix)return [];if(prefix.startsWith('att'))return ['attack'];if(prefix.startsWith('def'))return ['defense'];return ['lineups'];}
-export function isEligibleMessage(message:SourceMessage){return !message.authorBot&&!message.webhookId;}
+export function isEligibleMessage(_message:SourceMessage){return true;}
 export function projectStrategy(input:{channelId:string;categoryId:string;position?:number;sourceName:string;messages:SourceMessage[];publishedAt?:string;warnings?:string[]}):Strategy {
  const messages=[...input.messages].filter(isEligibleMessage).sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)||compareSnowflakes(a.id,b.id));
  const overview:Strategy['overview']=[],steps:Strategy['steps']=[];
@@ -40,7 +40,7 @@ export function projectStrategy(input:{channelId:string;categoryId:string;positi
      images:pics.map(a=>({attachmentId:a.id,file:`images/${'0'.repeat(64)}.${extension(a.filename,a.contentType)}`})),
    });
  }
- const publishedAt=input.publishedAt??new Date().toISOString(); const stableMessages=messages.map(m=>({...m,attachments:m.attachments.map(({url:_url,...metadata})=>metadata)}));const revision=createHash('sha256').update(JSON.stringify({projectionVersion:2,channelId:input.channelId,categoryId:input.categoryId,position:input.position??0,sourceName:input.sourceName,messages:stableMessages})).digest('hex');
+ const publishedAt=input.publishedAt??new Date().toISOString(); const stableMessages=messages.map(m=>({...m,attachments:m.attachments.map(({url:_url,...metadata})=>metadata)}));const revision=createHash('sha256').update(JSON.stringify({projectionVersion:3,channelId:input.channelId,categoryId:input.categoryId,position:input.position??0,sourceName:input.sourceName,messages:stableMessages})).digest('hex');
  const sourceUpdatedAt=messages.reduce<string|null>((latest,m)=>{const updated=m.editedAt??m.createdAt;return latest===null||updated>latest?updated:latest;},null);
  return {id:input.channelId,categoryId:input.categoryId,position:input.position??0,sourceName:input.sourceName,title:displayTitle(input.sourceName),tags:deriveTags(input.sourceName),overview,steps,sourceMessages:messages.map(m=>({...m,attachments:m.attachments.map(({url: _privateUrl,...metadata})=>metadata)})),revision,sourceUpdatedAt,syncStatus:'current',publishedAt,warnings:input.warnings??[],available:true};
 }
