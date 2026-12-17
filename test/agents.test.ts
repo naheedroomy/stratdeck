@@ -45,6 +45,27 @@ describe("parseCategoryName", () => {
     ]);
   });
 
+  it("handles common typos like Pheonix and UK spellings like Harbour", () => {
+    const parsed = parseCategoryName("Haven - Neon Pheonix Omen Chamber Sova");
+    expect(parsed.label).toBe("Haven");
+    expect(parsed.agents.map((a) => a.name)).toEqual([
+      "Neon",
+      "Phoenix",
+      "Omen",
+      "Chamber",
+      "Sova",
+    ]);
+
+    const uk = parseCategoryName("Pearl - Harbour Viper Astra Jett Fade");
+    expect(uk.agents.map((a) => a.slug)).toEqual([
+      "harbor",
+      "viper",
+      "astra",
+      "jett",
+      "fade",
+    ]);
+  });
+
   it("falls back to plain text when category does not list agents", () => {
     const parsed = parseCategoryName("GENERAL - PISTOL ROUNDS");
     expect(parsed.label).toBe("GENERAL - PISTOL ROUNDS");

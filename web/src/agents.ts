@@ -53,15 +53,56 @@ const AGENT_MAP = new Map<string, AgentInfo>(
 const ALIASES: Record<string, string> = {
   brim: "brimstone",
   kj: "killjoy",
+  phx: "phoenix",
+  pheonix: "phoenix",
+  harbour: "harbor",
+  kay0: "kayo",
 };
 
-function lookupAgent(token: string): AgentInfo | undefined {
+function damerauOne(a: string, b: string): boolean {
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (i === la && i === lb) return true;
+  if (la === lb) {
+    // Adjacent transposition (e.g. pheonix <-> phoenix)
+    if (
+      i + 1 < la &&
+      a[i] === b[i + 1] &&
+      a[i + 1] === b[i] &&
+      a.slice(i + 2) === b.slice(i + 2)
+    ) {
+      return true;
+    }
+    // Single substitution
+    return a.slice(i + 1) === b.slice(i + 1);
+  }
+  // Single insertion or deletion
+  return la > lb
+    ? a.slice(i + 1) === b.slice(i)
+    : a.slice(i) === b.slice(i + 1);
+}
+
+function lookupAgent(token: string, allowFuzzy = false): AgentInfo | undefined {
   const key = token
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
   if (!key) return undefined;
-  return AGENT_MAP.get(ALIASES[key] ?? key);
+  const direct = AGENT_MAP.get(ALIASES[key] ?? key);
+  if (direct) return direct;
+  if (!allowFuzzy || key.length < 4) return undefined;
+
+  let matched: AgentInfo | undefined;
+  for (const [slug, info] of AGENT_MAP) {
+    if (damerauOne(key, slug)) {
+      if (matched) return undefined; // Ambiguous
+      matched = info;
+    }
+  }
+  return matched;
 }
 
 function parseAgentList(text: string): AgentInfo[] | null {
@@ -72,7 +113,7 @@ function parseAgentList(text: string): AgentInfo[] | null {
   if (tokens.length === 0) return null;
   const agents: AgentInfo[] = [];
   for (const token of tokens) {
-    const agent = lookupAgent(token);
+    const agent = lookupAgent(token, true);
     if (!agent) return null;
     agents.push(agent);
   }
@@ -98,7 +139,7 @@ export function parseCategoryName(raw: string): ParsedCategory {
   const tokens = norm.split(/[\s,]+/).filter(Boolean);
   if (tokens.length >= 3) {
     let splitAt = tokens.length;
-    while (splitAt > 0 && lookupAgent(tokens[splitAt - 1]!)) {
+    while (splitAt > 0 && lookupAgent(tokens[splitAt - 1]!, false)) {
       splitAt--;
     }
     const trailingCount = tokens.length - splitAt;
@@ -106,7 +147,7 @@ export function parseCategoryName(raw: string): ParsedCategory {
       const label = tokens.slice(0, splitAt).join(" ");
       const agents = tokens
         .slice(splitAt)
-        .map((t) => lookupAgent(t)!)
+        .map((t) => lookupAgent(t, false)!)
         .filter(Boolean);
       return { raw, label, agents };
     }
