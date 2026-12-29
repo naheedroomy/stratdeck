@@ -354,6 +354,23 @@ export function createApp(options: CreateAppOptions) {
     res.type('html').sendFile('index.html', { root: options.publicDir ?? 'public' });
   });
 
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    void _next;
+    const status = typeof (err as any)?.status === 'number' ? (err as any).status : 500;
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    console.error(
+      JSON.stringify({
+        event: 'http_error',
+        method: req.method,
+        path: req.path,
+        status,
+        error: message,
+      }),
+    );
+    if (res.headersSent) return;
+    res.status(status).json({ error: status >= 500 ? message : message });
+  });
+
   return app;
 }
 

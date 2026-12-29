@@ -272,7 +272,21 @@ export function createIcarusPublishHandler(options: {
       res.status(400).json({ error: 'Invalid publish payload', details: parsed.error.issues.slice(0, 5) });
       return;
     }
-    const result = await options.service.publishFolder(parsed.data);
-    res.json(result);
+    try {
+      const result = await options.service.publishFolder(parsed.data);
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unexpected publish error';
+      console.error(
+        JSON.stringify({
+          event: 'icarus_publish_error',
+          folderId: parsed.data.folderId,
+          folderName: parsed.data.folderName,
+          error: message,
+          stack: err instanceof Error ? err.stack : undefined,
+        }),
+      );
+      res.status(500).json({ error: message });
+    }
   };
 }
