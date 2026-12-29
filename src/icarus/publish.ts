@@ -1,0 +1,278 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { Request, Response } from 'express';
+import { z } from 'zod';
+import { displayTitle } from '../core/projection.js';
+import type { Strategy } from '../core/types.js';
+import type { DiscordPublisher, DiscordStepUpload } from '../discord/writer.js';
+import type { Store } from '../storage/database.js';
+import type { MediaStore } from '../storage/media.js';
+
+const PublishPageSchema = z.object({
+  pageId: z.string().min(1).max(128),
+  name: z.string().max(120).optional().default(''),
+  sortIndex: z.number().int().min(0),
+  imageBase64: z.string().min(1),
+  mimeType: z.enum(['image/png', 'image/webp', 'image/jpeg']).optional().default('image/png'),
+});
+
+const PublishStrategySchema = z.object({
+  strategyId: z.string().min(1).max(128),
+  name: z.string().min(1).max(120),
+  side: z.enum(['attack', 'defense']),
+  position: z.number().int().min(0),
+  pages: z.array(PublishPageSchema).min(1),
+});
+
+export const IcarusPublishSchema = z.object({
+  folderId: z.string().min(1).max(128),
+  folderName: z.string().min(1).max(100),
+  strategies: z.array(PublishStrategySchema),
+});
+
+export type IcarusPublishPayload = z.infer<typeof IcarusPublishSchema>;
+
+export function formatDiscordChannelName(side: 'attack' | 'defense', title: string): string {
+  const prefix = side === 'attack' ? 'att' : 'def';
+  const stripped = title
+    .normalize('NFKC')
+    .trim()
+    .replace(/^(attack|att|defense|def)[\s\-_.:·/]+/i, '');
+  const slug = (stripped || title)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90);
+  return `${prefix}-${slug || 'strategy'}`;
+}
+
+export function verifyBearerToken(header: string | undefined, expected: string): boolean {
+  if (!expected || !header) return false;
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  if (!match) return false;
+  const actual = Buffer.from(match[1]!.trim(), 'utf8');
+  const target = Buffer.from(expected, 'utf8');
+  return actual.length === target.length && timingSafeEqual(actual, target);
+}
+
+export class IcarusPublishService {
+  constructor(
+    private readonly store: Store,
+    private readonly media: MediaStore,
+    private readonly discord?: DiscordPublisher,
+    private readonly onLineupsChannelReady?: (channelId: string) => void,
+  ) {}
+
+  async publishFolder(payload: IcarusPublishPayload) {
+    const now = new Date().toISOString();
+    const existingCategory = this.store.getManagedCategoryByIcarusFolder(payload.folderId);
+    const visibility = existingCategory?.visibility ?? 'private';
+
+    let discordCategoryId = existingCategory?.discordCategoryId ?? null;
+    let discordLineupsChannelId = existingCategory?.discordLineupsChannelId ?? null;
+    let discordError: string | undefined;
+
+    if (this.discord) {
+      try {
+        discordCategoryId = await this.discord.ensureCategory({
+          name: payload.folderName,
+          existingDiscordCategoryId: discordCategoryId,
+          visibility,
+        });
+        discordLineupsChannelId = await this.discord.ensureLineupsChannel({
+          discordCategoryId,
+          existingChannelId: discordLineupsChannelId,
+        });
+      } catch (err) {
+        discordError = err instanceof Error ? err.message : 'Discord category sync failed';
+      }
+    }
+
+    const categoryId = existingCategory?.id ?? discordCategoryId ?? `icarus:${payload.folderId}`;
+    const existingCategories = this.store.listCategories(true);
+    const position = existingCategory?.position ?? existingCategories.length;
+
+    const category = this.store.upsertManagedCategory({
+      id: categoryId,
+      icarusFolderId: payload.folderId,
+      name: payload.folderName,
+      position,
+      visibility,
+      discordCategoryId,
+      discordLineupsChannelId,
+      source: 'icarus',
+    });
+
+    if (discordLineupsChannelId && this.onLineupsChannelReady) {
+      this.onLineupsChannelReady(discordLineupsChannelId);
+    }
+
+    // Track which strategies are still present in this folder
+    const previousManagedStrategies = this.store.listManagedStrategiesForCategory(category.id);
+    const incomingIcarusIds = new Set(payload.strategies.map(s => s.strategyId));
+
+    const publishedStrategyIds: string[] = [];
+
+    // Sort attack strategies first, then defense, preserving their folder order
+    const orderedStrategies = [...payload.strategies].sort((a, b) => {
+      if (a.side !== b.side) return a.side === 'attack' ? -1 : 1;
+      return a.position - b.position;
+    });
+
+    for (let sIdx = 0; sIdx < orderedStrategies.length; sIdx++) {
+      const stratInput = orderedStrategies[sIdx]!;
+      const existingManaged = this.store.getManagedStrategyByIcarusId(stratInput.strategyId);
+      const sourceName = formatDiscordChannelName(stratInput.side, stratInput.name);
+
+      let discordChannelId = existingManaged?.discordChannelId ?? null;
+      if (this.discord && discordCategoryId && !discordError) {
+        try {
+          discordChannelId = await this.discord.ensureStrategyChannel({
+            discordCategoryId,
+            channelName: sourceName,
+            existingChannelId: discordChannelId,
+            position: sIdx + 1,
+          });
+        } catch (err) {
+          discordError = err instanceof Error ? err.message : 'Discord channel sync failed';
+        }
+      }
+
+      const strategyId = existingManaged?.id ?? discordChannelId ?? `icarus:${stratInput.strategyId}`;
+      const savedOverview = existingManaged?.overviewMarkdown?.trim() || null;
+      const savedStepNotes = this.store.getStepNotesMap(strategyId);
+
+      const orderedPages = [...stratInput.pages].sort((a, b) => a.sortIndex - b.sortIndex);
+      const steps: Strategy['steps'] = [];
+      const discordUploads: DiscordStepUpload[] = [];
+
+      for (let pIdx = 0; pIdx < orderedPages.length; pIdx++) {
+        const page = orderedPages[pIdx]!;
+        const raw = Buffer.from(page.imageBase64, 'base64');
+        const ext = page.mimeType === 'image/webp' ? 'webp' : page.mimeType === 'image/jpeg' ? 'jpg' : 'png';
+        const filename = `step-${pIdx + 1}.${ext}`;
+        const saved = await this.media.saveBuffer(raw, page.mimeType, filename);
+
+        const persistedNote = savedStepNotes.get(page.pageId)?.markdown?.trim() ?? '';
+        const stepNotes = persistedNote
+          ? [{ messageId: savedStepNotes.get(page.pageId)?.discordMessageId ?? `note-${page.pageId}`, markdown: persistedNote }]
+          : [];
+
+        steps.push({
+          id: page.pageId,
+          messageIds: [page.pageId],
+          notes: stepNotes,
+          images: [{ attachmentId: `${page.pageId}-${saved.hash.slice(0, 12)}`, file: `images/${saved.file}` }],
+        });
+
+        discordUploads.push({
+          stepKey: page.pageId,
+          markdown: persistedNote,
+          image: { name: filename, data: raw },
+        });
+      }
+
+      let overviewDiscordMessageId = existingManaged?.overviewDiscordMessageId ?? null;
+      if (this.discord && discordChannelId && !discordError) {
+        try {
+          const synced = await this.discord.syncStrategyChannelMessages({
+            discordChannelId,
+            overviewMarkdown: savedOverview,
+            steps: discordUploads,
+          });
+          overviewDiscordMessageId = synced.overviewMessageId;
+          for (const step of steps) {
+            const msgId = synced.stepMessageIds[step.id];
+            if (msgId) {
+              step.messageIds = [msgId];
+              if (step.notes[0]) step.notes[0].messageId = msgId;
+              this.store.setStepDiscordMessageId(strategyId, step.id, msgId);
+            }
+          }
+        } catch (err) {
+          discordError = err instanceof Error ? err.message : 'Discord message sync failed';
+        }
+      }
+
+      this.store.upsertManagedStrategy({
+        id: strategyId,
+        categoryId: category.id,
+        icarusStrategyId: stratInput.strategyId,
+        side: stratInput.side,
+        discordChannelId,
+        overviewMarkdown: savedOverview,
+        overviewDiscordMessageId,
+      });
+
+      const overview = savedOverview
+        ? [{ messageId: overviewDiscordMessageId ?? `overview-${strategyId}`, markdown: savedOverview }]
+        : [];
+
+      const revision = createHash('sha256')
+        .update(JSON.stringify({ id: strategyId, sourceName, overview, steps }))
+        .digest('hex');
+
+      const strategy: Strategy = {
+        id: strategyId,
+        categoryId: category.id,
+        position: sIdx,
+        sourceName,
+        title: displayTitle(sourceName),
+        tags: [stratInput.side],
+        overview,
+        steps,
+        sourceMessages: [],
+        revision,
+        sourceUpdatedAt: now,
+        syncStatus: 'current',
+        publishedAt: now,
+        warnings: [],
+        available: true,
+      };
+
+      this.store.publish(strategy);
+      publishedStrategyIds.push(strategyId);
+    }
+
+    // Mark strategies that were removed from the Icarus folder as unavailable
+    for (const prev of previousManagedStrategies) {
+      if (prev.icarusStrategyId && !incomingIcarusIds.has(prev.icarusStrategyId)) {
+        this.store.markStrategyUnavailable(prev.id);
+      }
+    }
+
+    this.store.setMeta('lastSuccessfulSync', now);
+
+    return {
+      categoryId: category.id,
+      visibility: category.visibility,
+      discordCategoryId: category.discordCategoryId,
+      discordLineupsChannelId: category.discordLineupsChannelId,
+      publishedCount: publishedStrategyIds.length,
+      discordSynced: Boolean(this.discord && !discordError),
+      ...(discordError ? { discordError } : {}),
+    };
+  }
+}
+
+export function createIcarusPublishHandler(options: {
+  publishToken: string;
+  service: IcarusPublishService;
+}) {
+  return async (req: Request, res: Response) => {
+    if (!options.publishToken) {
+      res.status(503).json({ error: 'Icarus publishing is not configured on this server' });
+      return;
+    }
+    if (!verifyBearerToken(req.get('authorization'), options.publishToken)) {
+      res.status(401).json({ error: 'Unauthorized publish token' });
+      return;
+    }
+    const parsed = IcarusPublishSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid publish payload', details: parsed.error.issues.slice(0, 5) });
+      return;
+    }
+    const result = await options.service.publishFolder(parsed.data);
+    res.json(result);
+  };
+}
