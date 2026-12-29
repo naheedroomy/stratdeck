@@ -125,24 +125,26 @@ export function LibraryView({
             )}
           </div>
         </div>
-        <fieldset>
+        <fieldset className="side-filter">
           <legend>Side</legend>
-          {(
-            [
-              ["attack", "Attack"],
-              ["defense", "Defense"],
-              ["lineups", "Lineups"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              aria-pressed={side === value}
-              className={side === value ? "active" : ""}
-              onClick={() => onSideChange(value)}
-            >
-              {label}
-            </button>
-          ))}
+          <div className="segmented-track">
+            {(
+              [
+                ["attack", "Attack"],
+                ["defense", "Defense"],
+                ["lineups", "Lineups"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                aria-pressed={side === value}
+                className={side === value ? "active" : ""}
+                onClick={() => onSideChange(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </fieldset>
       </div>
 
