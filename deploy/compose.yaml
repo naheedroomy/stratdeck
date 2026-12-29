@@ -17,7 +17,10 @@ services:
     volumes:
       - /opt/stratdeck/shared/data:/data
     networks:
-      - private
+      private: {}
+      icarus:
+        aliases:
+          - stratdeck-app
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4178/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 5s
@@ -53,3 +56,6 @@ networks:
   private:
     name: stratdeck-private
     driver: bridge
+  icarus:
+    external: true
+    name: icarus

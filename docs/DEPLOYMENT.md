@@ -58,3 +58,9 @@ Prefer selecting a specific prior release by directory name after inspecting `/o
 The initial deployment was verified on 2026-10-03: GitHub Actions built and deployed the tested release; both Stratdeck containers are running, the app is healthy, and HTTPS works with the internal CA. Discord sync imported two selected categories and 19 strategies. Protected session, library, status, search, strategy and media endpoints were checked using a temporary administrator-created QA session, then that session was revoked. A real browser loaded the walkthrough and image without horizontal overflow. The existing port-80 website remained healthy and returned HTTP 200.
 
 The owner's password record was preserved; the example password from the original specification is not assumed to be the actual password. Browser trust still requires accepting or installing the internal CA. Backup restoration and host-failure recovery have not been simulated.
+
+## Icarus sync & Admin login
+
+- **Admin login:** Set GitHub repository secret `ADMIN_PASSWORD_RECORD` (plaintext password or scrypt JSON record). CI installs it at `/opt/stratdeck/shared/data/admin-password.json`, and `deploy/compose.yaml` exposes it via `ADMIN_PASSWORD_FILE`.
+- **Icarus → Stratdeck publish bridge:** Set `ICARUS_PUBLISH_TOKEN` in `/opt/stratdeck/shared/.env` on the VPS and pass the same token to Icarus builds via `--dart-define=ICARUS_STRATDECK_PUBLISH_TOKEN=<token>`. Stratdeck's `app` service joins the external `icarus` Docker network under alias `stratdeck-app`, and Icarus's `selfhost/Caddyfile` proxies `/stratdeck-publish` → `stratdeck-app:4178/api/icarus/publish`.
+- **Discord bot permissions:** To let Stratdeck create private categories, toggle Private/Visible overwrites, create default `#lineups` + `att-*`/`def-*` channels, and edit strategy note messages in place, grant the Stratdeck bot `Manage Channels`, `Send Messages`, `Attach Files`, and `Manage Messages` on the server.
