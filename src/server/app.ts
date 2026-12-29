@@ -30,6 +30,7 @@ export interface CreateAppOptions {
   publicDir?: string;
   discordAdmin?: DiscordAdminBridge;
   onIcarusPublish?: (req: Request, res: Response) => Promise<void> | void;
+  onIcarusSyncStatus?: (req: Request, res: Response) => Promise<void> | void;
 }
 
 export function createApp(options: CreateAppOptions) {
@@ -46,7 +47,7 @@ export function createApp(options: CreateAppOptions) {
     next();
   });
 
-  // Icarus publish endpoint accepts larger JSON payloads (rendered page PNGs)
+  // Icarus publish & sync-status endpoints
   if (options.onIcarusPublish) {
     app.post(
       '/api/icarus/publish',
@@ -56,6 +57,12 @@ export function createApp(options: CreateAppOptions) {
         Promise.resolve(options.onIcarusPublish!(req, res)).catch(next);
       },
     );
+  }
+  if (options.onIcarusSyncStatus) {
+    app.get('/api/icarus/sync-status', (req, res, next) => {
+      privateResponse(res);
+      Promise.resolve(options.onIcarusSyncStatus!(req, res)).catch(next);
+    });
   }
 
   app.use(express.json({ limit: '64kb' }));

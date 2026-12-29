@@ -26,6 +26,8 @@ export interface ManagedStrategyRecord {
   id: string;
   categoryId: string;
   icarusStrategyId: string | null;
+  icarusRevision: number | null;
+  icarusName: string | null;
   side: 'attack' | 'defense';
   discordChannelId: string | null;
   overviewMarkdown: string | null;
@@ -86,6 +88,7 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
   PRIMARY KEY(strategy_id, step_key)
 );`);
     this.ensureSessionRoleColumn();
+    this.ensureManagedStrategyColumns();
     this.backfillStrategyMedia();
   }
 
@@ -93,6 +96,16 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
     const cols = this.db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
     if (!cols.some(c => c.name === 'role')) {
       this.db.exec("ALTER TABLE sessions ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer'");
+    }
+  }
+
+  private ensureManagedStrategyColumns() {
+    const cols = this.db.prepare('PRAGMA table_info(managed_strategies)').all() as { name: string }[];
+    if (!cols.some(c => c.name === 'icarus_revision')) {
+      this.db.exec('ALTER TABLE managed_strategies ADD COLUMN icarus_revision INTEGER');
+    }
+    if (!cols.some(c => c.name === 'icarus_name')) {
+      this.db.exec('ALTER TABLE managed_strategies ADD COLUMN icarus_name TEXT');
     }
   }
 
@@ -304,6 +317,8 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
     id: string;
     categoryId: string;
     icarusStrategyId?: string | null;
+    icarusRevision?: number | null;
+    icarusName?: string | null;
     side: 'attack' | 'defense';
     discordChannelId?: string | null;
     overviewMarkdown?: string | null;
@@ -311,11 +326,13 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
   }): ManagedStrategyRecord {
     const now = new Date().toISOString();
     this.db.prepare(
-      `INSERT INTO managed_strategies(id, category_id, icarus_strategy_id, side, discord_channel_id, overview_markdown, overview_discord_message_id, updated_at)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO managed_strategies(id, category_id, icarus_strategy_id, icarus_revision, icarus_name, side, discord_channel_id, overview_markdown, overview_discord_message_id, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          category_id=excluded.category_id,
          icarus_strategy_id=COALESCE(excluded.icarus_strategy_id, managed_strategies.icarus_strategy_id),
+         icarus_revision=COALESCE(excluded.icarus_revision, managed_strategies.icarus_revision),
+         icarus_name=COALESCE(excluded.icarus_name, managed_strategies.icarus_name),
          side=excluded.side,
          discord_channel_id=COALESCE(excluded.discord_channel_id, managed_strategies.discord_channel_id),
          overview_markdown=COALESCE(excluded.overview_markdown, managed_strategies.overview_markdown),
@@ -325,6 +342,8 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
       input.id,
       input.categoryId,
       input.icarusStrategyId ?? null,
+      input.icarusRevision ?? null,
+      input.icarusName ?? null,
       input.side,
       input.discordChannelId ?? null,
       input.overviewMarkdown ?? null,
@@ -332,6 +351,46 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
       now,
     );
     return this.getManagedStrategy(input.id)!;
+  }
+
+  getIcarusSyncStatus() {
+    const folders: Record<
+      string,
+      {
+        categoryId: string;
+        folderName: string;
+        visibility: CategoryVisibility;
+        strategies: Record<
+          string,
+          { revision: number | null; name: string | null; side: 'attack' | 'defense' }
+        >;
+      }
+    > = {};
+
+    const managedCats = this.listManagedCategories().filter(c => Boolean(c.icarusFolderId));
+    for (const cat of managedCats) {
+      const stratRows = this.listManagedStrategiesForCategory(cat.id);
+      const strategies: Record<
+        string,
+        { revision: number | null; name: string | null; side: 'attack' | 'defense' }
+      > = {};
+      for (const s of stratRows) {
+        if (s.icarusStrategyId) {
+          strategies[s.icarusStrategyId] = {
+            revision: s.icarusRevision,
+            name: s.icarusName,
+            side: s.side,
+          };
+        }
+      }
+      folders[cat.icarusFolderId!] = {
+        categoryId: cat.id,
+        folderName: cat.name,
+        visibility: cat.visibility,
+        strategies,
+      };
+    }
+    return { folders };
   }
 
   getStepNotesMap(strategyId: string): Map<string, ManagedStepNoteRecord> {
@@ -578,6 +637,8 @@ function mapManagedStrategy(row: any): ManagedStrategyRecord {
     id: row.id,
     categoryId: row.category_id,
     icarusStrategyId: row.icarus_strategy_id ?? null,
+    icarusRevision: typeof row.icarus_revision === 'number' ? row.icarus_revision : null,
+    icarusName: row.icarus_name ?? null,
     side: row.side === 'defense' ? 'defense' : 'attack',
     discordChannelId: row.discord_channel_id ?? null,
     overviewMarkdown: row.overview_markdown ?? null,

@@ -9,7 +9,11 @@ import { createApp } from './server/app.js';
 import { DiscordClient } from './discord/client.js';
 import { DiscordWriter } from './discord/writer.js';
 import { SyncWorker } from './discord/sync.js';
-import { IcarusPublishService, createIcarusPublishHandler } from './icarus/publish.js';
+import {
+  IcarusPublishService,
+  createIcarusPublishHandler,
+  createIcarusSyncStatusHandler,
+} from './icarus/publish.js';
 
 const config = loadConfig();
 if (process.env.NODE_ENV !== 'production' && !['127.0.0.1', '::1', 'localhost'].includes(config.HOST)) {
@@ -46,6 +50,10 @@ const app = createApp({
   onIcarusPublish: createIcarusPublishHandler({
     publishToken: config.ICARUS_PUBLISH_TOKEN,
     service: publishService,
+  }),
+  onIcarusSyncStatus: createIcarusSyncStatusHandler({
+    publishToken: config.ICARUS_PUBLISH_TOKEN,
+    store,
   }),
 });
 
