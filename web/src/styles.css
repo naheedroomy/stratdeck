@@ -742,15 +742,15 @@ main#main {
 .agent-roster {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .agent-icon {
   display: block;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
   object-fit: cover;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -771,23 +771,23 @@ main#main {
 }
 
 .category-rich.category-sidebar .agent-icon {
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
 }
 
 .category-rich.category-heading {
   flex-wrap: wrap;
-  gap: 10px 12px;
+  gap: 10px 14px;
 }
 
 .category-rich.category-heading .agent-roster {
-  gap: 5px;
+  gap: 6px;
 }
 
 .category-rich.category-heading .agent-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
 }
 
 .category-rich.category-breadcrumb {
@@ -796,9 +796,9 @@ main#main {
 }
 
 .category-rich.category-breadcrumb .agent-icon {
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
 }
 
 .category-rich.category-pill {
@@ -813,13 +813,13 @@ main#main {
 }
 
 .category-rich.category-pill .agent-roster {
-  gap: 2px;
+  gap: 3px;
 }
 
 .category-rich.category-pill .agent-icon {
-  width: 15px;
-  height: 15px;
-  border-radius: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
 }
 
 /* ==========================================================================

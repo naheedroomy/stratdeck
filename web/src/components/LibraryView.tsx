@@ -78,13 +78,17 @@ export function LibraryView({
     next: CategoryVisibility,
   ) => Promise<string | null>;
 }) {
-  const [visBusy, setVisBusy] = useState(false);
-  const [visMessage, setVisMessage] = useState<string | null>(null);
+  const [visBusyById, setVisBusyById] = useState<Record<string, boolean>>({});
+  const [visMessageById, setVisMessageById] = useState<Record<string, string>>(
+    {},
+  );
   const activeCategory = category
     ? library?.categories.find((item) => item.id === category)
     : undefined;
   const activeCategoryName = activeCategory?.name;
   const isPrivate = activeCategory?.visibility === "private";
+  const visBusy = activeCategory ? Boolean(visBusyById[activeCategory.id]) : false;
+  const visMessage = activeCategory ? visMessageById[activeCategory.id] ?? null : null;
 
   const trimmedQuery = query.trim().toLocaleLowerCase();
   const lineupEntries =
@@ -113,19 +117,30 @@ export function LibraryView({
               className={`visibility-toggle-btn ${isPrivate ? "is-private" : "is-visible"}`}
               disabled={visBusy}
               onClick={async () => {
-                setVisBusy(true);
-                setVisMessage(null);
+                const targetId = activeCategory.id;
+                const next: CategoryVisibility = isPrivate
+                  ? "visible"
+                  : "private";
+                setVisBusyById((prev) => ({ ...prev, [targetId]: true }));
+                setVisMessageById((prev) => {
+                  const copy = { ...prev };
+                  delete copy[targetId];
+                  return copy;
+                });
                 try {
-                  const next: CategoryVisibility = isPrivate
-                    ? "visible"
-                    : "private";
-                  const warning = await onToggleVisibility(
-                    activeCategory.id,
-                    next,
-                  );
-                  if (warning) setVisMessage(warning);
+                  const warning = await onToggleVisibility(targetId, next);
+                  if (warning) {
+                    setVisMessageById((prev) => ({
+                      ...prev,
+                      [targetId]: warning,
+                    }));
+                  }
                 } finally {
-                  setVisBusy(false);
+                  setVisBusyById((prev) => {
+                    const copy = { ...prev };
+                    delete copy[targetId];
+                    return copy;
+                  });
                 }
               }}
               title={
