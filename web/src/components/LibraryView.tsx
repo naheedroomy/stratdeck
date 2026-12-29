@@ -86,14 +86,13 @@ export function LibraryView({
     categoryId: string,
     next: CategoryVisibility,
   ) => Promise<string | null>;
-  onDeleteCategory?: (categoryId: string) => Promise<string | null>;
+  onDeleteCategory?: (categoryId: string, categoryName: string) => void;
 }) {
   const [visBusyById, setVisBusyById] = useState<Record<string, boolean>>({});
   const [visMessageById, setVisMessageById] = useState<Record<string, string>>(
     {},
   );
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [deleteBusy, setDeleteBusy] = useState(false);
   const activeCategory = category
     ? library?.categories.find((item) => item.id === category)
     : undefined;
@@ -192,20 +191,12 @@ export function LibraryView({
           title={`Delete "${activeCategory.name}"?`}
           description="This will permanently delete this category and all of its strategy and lineup channels on both Discord and Stratdeck."
           confirmLabel="Delete category"
-          busy={deleteBusy}
           onCancel={() => setConfirmDeleteOpen(false)}
-          onConfirm={async () => {
+          onConfirm={() => {
             const targetId = activeCategory.id;
-            setDeleteBusy(true);
-            try {
-              const warning = await onDeleteCategory(targetId);
-              setConfirmDeleteOpen(false);
-              if (warning) {
-                setVisMessageById((prev) => ({ ...prev, [targetId]: warning }));
-              }
-            } finally {
-              setDeleteBusy(false);
-            }
+            const targetName = activeCategory.name;
+            setConfirmDeleteOpen(false);
+            onDeleteCategory(targetId, targetName);
           }}
         />
       )}

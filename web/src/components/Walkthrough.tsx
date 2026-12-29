@@ -174,7 +174,7 @@ export function Walkthrough({
     strategyId: string,
     patch: { overview?: string; stepId?: string; stepMarkdown?: string },
   ) => Promise<string | null>;
-  onDeleteStrategy?: (strategyId: string) => Promise<string | null>;
+  onDeleteStrategy?: (strategyId: string, strategyTitle: string) => void;
 }) {
   const activeStepRef = useRef<HTMLAnchorElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(
@@ -183,7 +183,6 @@ export function Walkthrough({
   const [editingTarget, setEditingTarget] = useState<string | null>(null);
   const [noteNotice, setNoteNotice] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
     setEditingTarget(null);
@@ -351,17 +350,12 @@ export function Walkthrough({
           title={`Delete "${strategy.title}"?`}
           description={`This will permanently delete #${strategy.sourceName} on Discord and remove this strategy from Stratdeck.`}
           confirmLabel="Delete strategy"
-          busy={deleteBusy}
           onCancel={() => setConfirmDeleteOpen(false)}
-          onConfirm={async () => {
-            setDeleteBusy(true);
-            try {
-              const warning = await onDeleteStrategy(strategy.id);
-              setConfirmDeleteOpen(false);
-              if (warning) setNoteNotice(warning);
-            } finally {
-              setDeleteBusy(false);
-            }
+          onConfirm={() => {
+            const targetId = strategy.id;
+            const targetTitle = strategy.title;
+            setConfirmDeleteOpen(false);
+            onDeleteStrategy(targetId, targetTitle);
           }}
         />
       )}

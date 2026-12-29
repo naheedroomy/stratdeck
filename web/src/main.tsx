@@ -55,6 +55,9 @@ function App() {
   const [unavailable, setUnavailable] = useState(false);
   const [zoom, setZoom] = useState<{ url: string; label: string } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [toasts, setToasts] = useState<
+    Array<{ id: string; message: string; tone: "info" | "success" | "error" }>
+  >([]);
   const strategyRef = useRef(strategy);
   strategyRef.current = strategy;
   const libraryRef = useRef(library);
@@ -491,17 +494,26 @@ function App() {
       : null;
   };
 
-  const handleDeleteCategory = async (
-    categoryId: string,
-  ): Promise<string | null> => {
-    const res = await api<{
-      deleted: boolean;
-      id: string;
-      discordDeleted: boolean;
-      discordError?: string;
-    }>(`/admin/categories/${encodeURIComponent(categoryId)}`, {
-      method: "DELETE",
-    });
+  const pushToast = (
+    message: string,
+    tone: "info" | "success" | "error" = "info",
+    autoDismissMs?: number,
+  ) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setToasts((prev) => [...prev, { id, message, tone }]);
+    if (autoDismissMs) {
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, autoDismissMs);
+    }
+    return id;
+  };
+
+  const dismissToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const handleDeleteCategory = (categoryId: string, categoryName: string) => {
     const remainingCategories = (library?.categories ?? []).filter(
       (c) => c.id !== categoryId,
     );
@@ -522,22 +534,42 @@ function App() {
     } else {
       setCategory("");
     }
-    return res.discordError
-      ? `Removed from Stratdeck, but Discord delete failed: ${res.discordError}`
-      : null;
-  };
 
-  const handleDeleteStrategy = async (
-    strategyId: string,
-  ): Promise<string | null> => {
-    const res = await api<{
+    const pendingId = pushToast(`Deleting "${categoryName}"…`, "info");
+    void api<{
       deleted: boolean;
       id: string;
       discordDeleted: boolean;
       discordError?: string;
-    }>(`/admin/strategies/${encodeURIComponent(strategyId)}`, {
+    }>(`/admin/categories/${encodeURIComponent(categoryId)}`, {
       method: "DELETE",
-    });
+    })
+      .then((res) => {
+        dismissToast(pendingId);
+        if (res.discordError) {
+          pushToast(
+            `Removed "${categoryName}" from Stratdeck, but Discord delete failed: ${res.discordError}`,
+            "error",
+            6000,
+          );
+        } else {
+          pushToast(`Deleted "${categoryName}".`, "success", 3500);
+        }
+      })
+      .catch((err) => {
+        dismissToast(pendingId);
+        pushToast(
+          err instanceof Error
+            ? `Failed to delete "${categoryName}": ${err.message}`
+            : `Failed to delete "${categoryName}".`,
+          "error",
+          6000,
+        );
+        void load(true);
+      });
+  };
+
+  const handleDeleteStrategy = (strategyId: string, strategyTitle: string) => {
     setLibrary((prev) =>
       prev
         ? {
@@ -547,9 +579,39 @@ function App() {
         : prev,
     );
     navigateLibrary(currentCategory, currentSide, true);
-    return res.discordError
-      ? `Removed from Stratdeck, but Discord delete failed: ${res.discordError}`
-      : null;
+
+    const pendingId = pushToast(`Deleting "${strategyTitle}"…`, "info");
+    void api<{
+      deleted: boolean;
+      id: string;
+      discordDeleted: boolean;
+      discordError?: string;
+    }>(`/admin/strategies/${encodeURIComponent(strategyId)}`, {
+      method: "DELETE",
+    })
+      .then((res) => {
+        dismissToast(pendingId);
+        if (res.discordError) {
+          pushToast(
+            `Removed "${strategyTitle}" from Stratdeck, but Discord delete failed: ${res.discordError}`,
+            "error",
+            6000,
+          );
+        } else {
+          pushToast(`Deleted "${strategyTitle}".`, "success", 3500);
+        }
+      })
+      .catch((err) => {
+        dismissToast(pendingId);
+        pushToast(
+          err instanceof Error
+            ? `Failed to delete "${strategyTitle}": ${err.message}`
+            : `Failed to delete "${strategyTitle}".`,
+          "error",
+          6000,
+        );
+        void load(true);
+      });
   };
 
   const emptyLibrary =
@@ -783,6 +845,15 @@ function App() {
         </div>
       </div>
       <ZoomDialog image={zoom} onClose={() => setZoom(null)} />
+      {toasts.length > 0 && (
+        <div className="toast-stack" role="status" aria-live="polite">
+          {toasts.map((toast) => (
+            <div key={toast.id} className={`toast toast-${toast.tone}`}>
+              {toast.message}
+            </div>
+          ))}
+        </div>
+      )}
     </>
   );
 }
