@@ -225,26 +225,29 @@ export class DiscordWriter implements DiscordPublisher {
       }
     }
 
+    // First message is always the Notes slot ("Notes" placeholder when empty)
     let overviewMessageId: string | null = null;
-    const overview = input.overviewMarkdown?.trim();
-    if (overview) {
-      const parts = splitContent(overview);
-      for (let i = 0; i < parts.length; i++) {
-        const sent = await channel.send({
-          content: parts[i],
-          allowedMentions: NO_MENTIONS,
-          nonce: makeNonce(),
-          enforceNonce: true,
-        });
-        if (i === 0) overviewMessageId = sent.id;
-      }
+    const overview = input.overviewMarkdown?.trim() || 'Notes';
+    const parts = splitContent(overview);
+    for (let i = 0; i < parts.length; i++) {
+      const sent = await channel.send({
+        content: parts[i],
+        allowedMentions: NO_MENTIONS,
+        nonce: makeNonce(),
+        enforceNonce: true,
+      });
+      if (i === 0) overviewMessageId = sent.id;
     }
 
+    // Each page message starts with its 1-based page number ("1", "2", ...), followed by any step notes
     const stepMessageIds: Record<string, string> = {};
-    for (const step of input.steps) {
+    for (let i = 0; i < input.steps.length; i++) {
+      const step = input.steps[i]!;
+      const pageNum = i + 1;
       const text = step.markdown.trim();
+      const content = text ? `${pageNum}\n${text}`.slice(0, 1950) : String(pageNum);
       const sent = await channel.send({
-        content: text ? text.slice(0, 1950) : undefined,
+        content,
         files: step.image ? [{ attachment: step.image.data, name: step.image.name }] : [],
         allowedMentions: NO_MENTIONS,
         nonce: makeNonce(),
@@ -260,6 +263,8 @@ export class DiscordWriter implements DiscordPublisher {
     discordChannelId: string;
     discordMessageId: string | null;
     markdown: string;
+    target?: 'overview' | 'step';
+    stepNumber?: number;
   }): Promise<{ messageId: string | null }> {
     const guild = await this.getGuild();
     const fetched = await guild.channels.fetch(input.discordChannelId).catch(() => null);
@@ -267,7 +272,13 @@ export class DiscordWriter implements DiscordPublisher {
       throw new Error('Discord channel not found');
     }
     const channel = fetched as TextChannel;
-    const content = input.markdown.trim().slice(0, 1950);
+    const trimmed = input.markdown.trim();
+    const content =
+      input.target === 'overview'
+        ? (trimmed || 'Notes').slice(0, 1950)
+        : input.target === 'step' && input.stepNumber !== undefined
+          ? (trimmed ? `${input.stepNumber}\n${trimmed}` : String(input.stepNumber)).slice(0, 1950)
+          : trimmed.slice(0, 1950);
 
     if (input.discordMessageId) {
       const msg = await channel.messages.fetch(input.discordMessageId).catch(() => null);

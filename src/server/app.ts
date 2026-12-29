@@ -12,6 +12,8 @@ export interface DiscordAdminBridge {
     discordChannelId: string;
     discordMessageId: string | null;
     markdown: string;
+    target?: 'overview' | 'step';
+    stepNumber?: number;
   }): Promise<{ messageId: string | null }>;
 }
 
@@ -307,10 +309,16 @@ export function createApp(options: CreateAppOptions) {
     if (options.discordAdmin && result.discordChannelId) {
       try {
         const markdown = result.target === 'overview' ? (overview ?? '').trim() : (stepMarkdown ?? '').trim();
+        const stepIdx =
+          result.target === 'step' && stepId
+            ? result.strategy.steps.findIndex(s => s.id === stepId)
+            : -1;
         const synced = await options.discordAdmin.updateNoteMessage({
           discordChannelId: result.discordChannelId,
           discordMessageId: result.discordMessageId,
           markdown,
+          target: result.target,
+          ...(stepIdx >= 0 ? { stepNumber: stepIdx + 1 } : {}),
         });
         if (synced.messageId !== result.discordMessageId) {
           if (result.target === 'overview') {
