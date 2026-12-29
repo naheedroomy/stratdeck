@@ -16,8 +16,66 @@ import {
   Arrow,
   ChevronDown,
   ExpandIcon,
+  PencilIcon,
 } from "./Icons.js";
 import { Notice } from "./Notice.js";
+
+function InlineNoteEditor({
+  initialValue,
+  placeholder,
+  onSave,
+  onCancel,
+}: {
+  initialValue: string;
+  placeholder: string;
+  onSave: (markdown: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(initialValue);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  return (
+    <form
+      className="note-editor"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setSaving(true);
+        setError("");
+        try {
+          await onSave(value);
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : "Unable to save notes.",
+          );
+          setSaving(false);
+        }
+      }}
+    >
+      <textarea
+        className="note-textarea"
+        rows={6}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => setValue(event.target.value)}
+        autoFocus
+      />
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="note-editor-actions">
+        <button type="button" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+        <button type="submit" className="primary" disabled={saving}>
+          {saving ? "Saving…" : "Save notes"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 function itemLabel(index: number) {
   return String(index + 1);
@@ -85,11 +143,13 @@ export function Walkthrough({
   unavailable,
   updated,
   backSide,
+  isAdmin,
   onBack,
   onNavigate,
   onChangeStep,
   onRefresh,
   onZoom,
+  onSaveNotes,
 }: {
   library: Library | null;
   strategy: Strategy | null;
@@ -101,16 +161,28 @@ export function Walkthrough({
   unavailable: boolean;
   updated: boolean;
   backSide: SideTab;
+  isAdmin: boolean;
   onBack: () => void;
   onNavigate: (strategy?: string, step?: string) => void;
   onChangeStep: (offset: number) => void;
   onRefresh: () => void;
   onZoom: (url: string, label: string) => void;
+  onSaveNotes?: (
+    strategyId: string,
+    patch: { overview?: string; stepId?: string; stepMarkdown?: string },
+  ) => Promise<string | null>;
 }) {
   const activeStepRef = useRef<HTMLAnchorElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(
     null,
   );
+  const [editingTarget, setEditingTarget] = useState<string | null>(null);
+  const [noteNotice, setNoteNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditingTarget(null);
+    setNoteNotice(null);
+  }, [strategyId, stepParam]);
 
   useEffect(() => {
     if (activeStepRef.current) {
@@ -301,8 +373,36 @@ export function Walkthrough({
           )}
           {!strategy.steps.length && (
             <section className="overview">
-              <h2>Notes</h2>
-              {strategy.overview.length ? (
+              <div className="notes-header">
+                <h2>Notes</h2>
+                {isAdmin && onSaveNotes && editingTarget !== "overview" && (
+                  <button
+                    type="button"
+                    className="edit-notes-btn"
+                    onClick={() => setEditingTarget("overview")}
+                  >
+                    <PencilIcon />
+                    <span>Edit notes</span>
+                  </button>
+                )}
+              </div>
+              {noteNotice && <Notice>{noteNotice}</Notice>}
+              {editingTarget === "overview" && onSaveNotes ? (
+                <InlineNoteEditor
+                  initialValue={strategy.overview
+                    .map((n) => n.markdown)
+                    .join("\n\n")}
+                  placeholder="Write opening notes in Markdown…"
+                  onCancel={() => setEditingTarget(null)}
+                  onSave={async (markdown) => {
+                    const warn = await onSaveNotes(strategy.id, {
+                      overview: markdown,
+                    });
+                    setEditingTarget(null);
+                    setNoteNotice(warn);
+                  }}
+                />
+              ) : strategy.overview.length ? (
                 strategy.overview.map((note) => (
                   <div className="note" key={note.messageId}>
                     <Markdown text={note.markdown} />
@@ -374,8 +474,38 @@ export function Walkthrough({
               >
                 {notesSelected && (
                   <section className="overview">
-                    <h2>Notes</h2>
-                    {strategy.overview.length ? (
+                    <div className="notes-header">
+                      <h2>Notes</h2>
+                      {isAdmin &&
+                        onSaveNotes &&
+                        editingTarget !== "overview" && (
+                          <button
+                            type="button"
+                            className="edit-notes-btn"
+                            onClick={() => setEditingTarget("overview")}
+                          >
+                            <PencilIcon />
+                            <span>Edit notes</span>
+                          </button>
+                        )}
+                    </div>
+                    {noteNotice && <Notice>{noteNotice}</Notice>}
+                    {editingTarget === "overview" && onSaveNotes ? (
+                      <InlineNoteEditor
+                        initialValue={strategy.overview
+                          .map((n) => n.markdown)
+                          .join("\n\n")}
+                        placeholder="Write opening notes in Markdown…"
+                        onCancel={() => setEditingTarget(null)}
+                        onSave={async (markdown) => {
+                          const warn = await onSaveNotes(strategy.id, {
+                            overview: markdown,
+                          });
+                          setEditingTarget(null);
+                          setNoteNotice(warn);
+                        }}
+                      />
+                    ) : strategy.overview.length ? (
                       strategy.overview.map((note) => (
                         <div className="note" key={note.messageId}>
                           <Markdown text={note.markdown} />
@@ -393,7 +523,7 @@ export function Walkthrough({
                     className={`step-content ${
                       step.images.length === 0
                         ? "step-content-text-only"
-                        : step.notes.length === 0
+                        : step.notes.length === 0 && !isAdmin
                           ? "step-content-images-only"
                           : ""
                     }`}
@@ -411,14 +541,53 @@ export function Walkthrough({
                         ))}
                       </div>
                     )}
-                    {step.notes.length > 0 && (
+                    {(step.notes.length > 0 || isAdmin) && (
                       <div className="step-notes">
-                        {step.images.length > 0 && <h3>Notes</h3>}
-                        {step.notes.map((note) => (
-                          <div className="note" key={note.messageId}>
-                            <Markdown text={note.markdown} />
-                          </div>
-                        ))}
+                        <div className="notes-header">
+                          <h3>Notes</h3>
+                          {isAdmin &&
+                            onSaveNotes &&
+                            editingTarget !== step.id && (
+                              <button
+                                type="button"
+                                className="edit-notes-btn"
+                                onClick={() => setEditingTarget(step.id)}
+                              >
+                                <PencilIcon />
+                                <span>
+                                  {step.notes.length > 0
+                                    ? "Edit notes"
+                                    : "Add notes"}
+                                </span>
+                              </button>
+                            )}
+                        </div>
+                        {noteNotice && <Notice>{noteNotice}</Notice>}
+                        {editingTarget === step.id && onSaveNotes ? (
+                          <InlineNoteEditor
+                            initialValue={step.notes
+                              .map((n) => n.markdown)
+                              .join("\n\n")}
+                            placeholder="Write step notes in Markdown…"
+                            onCancel={() => setEditingTarget(null)}
+                            onSave={async (markdown) => {
+                              const warn = await onSaveNotes(strategy.id, {
+                                stepId: step.id,
+                                stepMarkdown: markdown,
+                              });
+                              setEditingTarget(null);
+                              setNoteNotice(warn);
+                            }}
+                          />
+                        ) : step.notes.length > 0 ? (
+                          step.notes.map((note) => (
+                            <div className="note" key={note.messageId}>
+                              <Markdown text={note.markdown} />
+                            </div>
+                          ))
+                        ) : (
+                          <p className="muted">No notes for this step yet.</p>
+                        )}
                       </div>
                     )}
                   </div>

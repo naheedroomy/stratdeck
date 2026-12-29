@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Category } from "../../../src/core/types.js";
 import type { SyncStatus } from "../api.js";
 import { CategoryLabel } from "./CategoryLabel.js";
-import { CloseIcon } from "./Icons.js";
+import { CloseIcon, LockIcon } from "./Icons.js";
 
 function formatRelativeTime(iso: string, now: number): string {
   const ts = Date.parse(iso);
@@ -22,6 +22,7 @@ export function Sidebar({
   selectedCategory,
   emptyLibrary,
   menuOpen,
+  isAdmin,
   syncStatus,
   onSelectCategory,
   onGoHome,
@@ -32,6 +33,7 @@ export function Sidebar({
   selectedCategory: string;
   emptyLibrary: boolean;
   menuOpen: boolean;
+  isAdmin: boolean;
   syncStatus: SyncStatus | null;
   onSelectCategory: (id: string) => void;
   onGoHome: () => void;
@@ -107,11 +109,18 @@ export function Sidebar({
               onClick={() => onSelectCategory(item.id)}
             >
               <CategoryLabel name={item.name} variant="sidebar" />
+              {isAdmin && item.visibility === "private" && (
+                <span className="sidebar-private-badge" title="Private (admin & Discord owner only)">
+                  <LockIcon />
+                  <span>Private</span>
+                </span>
+              )}
             </button>
           ))}
         </nav>
       )}
       <div className="sidebar-bottom">
+        {isAdmin && <p className="admin-role-pill">Admin mode</p>}
         {syncLabel && (
           <p className="sync-meta" title={syncTitle} aria-live="polite">
             <span

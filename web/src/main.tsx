@@ -1,6 +1,11 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { Strategy, StrategySummary } from "../../src/core/types.js";
+import type {
+  CategoryVisibility,
+  SessionRole,
+  Strategy,
+  StrategySummary,
+} from "../../src/core/types.js";
 import { parseCategoryName } from "./agents.js";
 import { api, ApiError, type Library, type SyncStatus } from "./api.js";
 import { CategoryLabel } from "./components/CategoryLabel.js";
@@ -28,6 +33,7 @@ function currentRoute(): AppRoute {
 
 function App() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [role, setRole] = useState<SessionRole>("viewer");
   const [expired, setExpired] = useState(false);
   const [library, setLibrary] = useState<Library | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -121,8 +127,11 @@ function App() {
   }, [menuOpen]);
 
   useEffect(() => {
-    void api("/session")
-      .then(() => setAuthenticated(true))
+    void api<{ authenticated: boolean; role?: SessionRole }>("/session")
+      .then((res) => {
+        setRole(res.role === "admin" ? "admin" : "viewer");
+        setAuthenticated(true);
+      })
       .catch(() => setAuthenticated(false));
     const syncFromUrl = () => {
       const next = currentRoute();
@@ -135,6 +144,7 @@ function App() {
     const expire = () => {
       clearMediaCache();
       setAuthenticated(false);
+      setRole("viewer");
       setExpired(true);
       setLibrary(null);
       setSyncStatus(null);
@@ -423,13 +433,63 @@ function App() {
     return (
       <Login
         expired={expired}
-        onLogin={() => {
+        onLogin={(nextRole) => {
+          setRole(nextRole);
           setAuthenticated(true);
           setExpired(false);
         }}
       />
     );
   }
+
+  const isAdmin = role === "admin";
+
+  const handleToggleVisibility = async (
+    categoryId: string,
+    next: CategoryVisibility,
+  ): Promise<string | null> => {
+    const res = await api<{
+      id: string;
+      visibility: CategoryVisibility;
+      discordSynced: boolean;
+      discordError?: string;
+    }>(`/admin/categories/${encodeURIComponent(categoryId)}/visibility`, {
+      method: "PATCH",
+      body: JSON.stringify({ visibility: next }),
+    });
+    setLibrary((prev) =>
+      prev
+        ? {
+            ...prev,
+            categories: prev.categories.map((c) =>
+              c.id === categoryId ? { ...c, visibility: res.visibility } : c,
+            ),
+          }
+        : prev,
+    );
+    return res.discordError
+      ? `Updated on Stratdeck, but Discord sync failed: ${res.discordError}`
+      : null;
+  };
+
+  const handleSaveNotes = async (
+    strategyId: string,
+    patch: { overview?: string; stepId?: string; stepMarkdown?: string },
+  ): Promise<string | null> => {
+    const res = await api<{
+      strategy: Strategy;
+      discordSynced: boolean;
+      discordError?: string;
+    }>(`/admin/strategies/${encodeURIComponent(strategyId)}/notes`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    });
+    setStrategy(res.strategy);
+    setUpdated(false);
+    return res.discordError
+      ? `Notes saved on Stratdeck, but Discord sync failed: ${res.discordError}`
+      : null;
+  };
 
   const emptyLibrary =
     library?.categories.length === 0 && library.strategies.length === 0;
@@ -486,6 +546,7 @@ function App() {
           selectedCategory={category}
           emptyLibrary={Boolean(emptyLibrary)}
           menuOpen={menuOpen}
+          isAdmin={isAdmin}
           syncStatus={syncStatus}
           onSelectCategory={(id) => {
             navigateLibrary(id, side);
@@ -499,6 +560,7 @@ function App() {
               await api("/session", { method: "DELETE" });
               clearMediaCache();
               setAuthenticated(false);
+              setRole("viewer");
               setLibrary(null);
               setSyncStatus(null);
               setStrategy(null);
@@ -605,9 +667,11 @@ function App() {
                 unavailable={unavailable}
                 updated={updated}
                 backSide={currentSide}
+                isAdmin={isAdmin}
                 onBack={() => navigateLibrary(currentCategory, currentSide)}
                 onNavigate={(stratId, step) => navigateStrategy(stratId, step)}
                 onChangeStep={changeStep}
+                onSaveNotes={handleSaveNotes}
                 onRefresh={async () => {
                   if (!strategy) return;
                   try {
@@ -642,12 +706,14 @@ function App() {
                 searchError={searchError}
                 lineupStrategies={lineupStrategies}
                 lineupsBusy={lineupsBusy}
+                isAdmin={isAdmin}
                 onQueryChange={setQuery}
                 onSideChange={(nextSide) => navigateLibrary(category, nextSide)}
                 onOpenStrategy={(stratId, step) =>
                   navigateStrategy(stratId, step)
                 }
                 onZoom={(url, label) => setZoom({ url, label })}
+                onToggleVisibility={handleToggleVisibility}
               />
             )}
           </main>

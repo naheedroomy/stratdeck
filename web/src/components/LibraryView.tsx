@@ -1,11 +1,17 @@
-import type { Strategy, StrategySummary } from "../../../src/core/types.js";
+import { useState } from "react";
+import type {
+  CategoryVisibility,
+  Strategy,
+  StrategySummary,
+} from "../../../src/core/types.js";
 import type { Library } from "../api.js";
 import { Markdown } from "../Markdown.js";
 import { buildStrategyPath, type SideTab } from "../router.js";
 import { extractYouTubeLinks } from "../youtube.js";
 import { CategoryLabel } from "./CategoryLabel.js";
 import { CopyLinkButton } from "./CopyLinkButton.js";
-import { Arrow, ExpandIcon, SearchIcon } from "./Icons.js";
+import { Arrow, ExpandIcon, EyeIcon, LockIcon, SearchIcon } from "./Icons.js";
+import { Notice } from "./Notice.js";
 
 export type { SideTab };
 
@@ -46,10 +52,12 @@ export function LibraryView({
   searchError,
   lineupStrategies,
   lineupsBusy,
+  isAdmin,
   onQueryChange,
   onSideChange,
   onOpenStrategy,
   onZoom,
+  onToggleVisibility,
 }: {
   library: Library | null;
   category: string;
@@ -60,15 +68,23 @@ export function LibraryView({
   searchError: string;
   lineupStrategies: Strategy[];
   lineupsBusy: boolean;
+  isAdmin: boolean;
   onQueryChange: (next: string) => void;
   onSideChange: (next: SideTab) => void;
   onOpenStrategy: (strategyId: string, step?: string) => void;
   onZoom: (url: string, label: string) => void;
+  onToggleVisibility?: (
+    categoryId: string,
+    next: CategoryVisibility,
+  ) => Promise<string | null>;
 }) {
+  const [visBusy, setVisBusy] = useState(false);
+  const [visMessage, setVisMessage] = useState<string | null>(null);
   const activeCategory = category
     ? library?.categories.find((item) => item.id === category)
     : undefined;
   const activeCategoryName = activeCategory?.name;
+  const isPrivate = activeCategory?.visibility === "private";
 
   const trimmedQuery = query.trim().toLocaleLowerCase();
   const lineupEntries =
@@ -90,8 +106,48 @@ export function LibraryView({
             "Strategies"
           )}
         </h1>
-        {activeCategoryName && <CopyLinkButton />}
+        <div className="library-heading-actions">
+          {isAdmin && activeCategory && onToggleVisibility && (
+            <button
+              type="button"
+              className={`visibility-toggle-btn ${isPrivate ? "is-private" : "is-visible"}`}
+              disabled={visBusy}
+              onClick={async () => {
+                setVisBusy(true);
+                setVisMessage(null);
+                try {
+                  const next: CategoryVisibility = isPrivate
+                    ? "visible"
+                    : "private";
+                  const warning = await onToggleVisibility(
+                    activeCategory.id,
+                    next,
+                  );
+                  if (warning) setVisMessage(warning);
+                } finally {
+                  setVisBusy(false);
+                }
+              }}
+              title={
+                isPrivate
+                  ? "Private on Stratdeck & Discord — click to make visible to all"
+                  : "Visible to all on Stratdeck & Discord — click to make private"
+              }
+            >
+              {isPrivate ? <LockIcon /> : <EyeIcon />}
+              <span>
+                {visBusy
+                  ? "Updating…"
+                  : isPrivate
+                    ? "Private (make visible)"
+                    : "Visible to all"}
+              </span>
+            </button>
+          )}
+          {activeCategoryName && <CopyLinkButton />}
+        </div>
       </div>
+      {visMessage && <Notice>{visMessage}</Notice>}
       <div className="filters">
         <div className="search">
           <label htmlFor="search">

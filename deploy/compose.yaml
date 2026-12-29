@@ -9,6 +9,7 @@ services:
       HOST: 0.0.0.0
       PORT: 4178
       PASSWORD_FILE: /data/password.json
+      ADMIN_PASSWORD_FILE: /data/admin-password.json
       DATABASE_PATH: /data/playbook.sqlite
       MEDIA_DIR: /data/media
     expose:
