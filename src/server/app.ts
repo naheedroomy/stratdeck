@@ -46,7 +46,7 @@ export function createApp(options: CreateAppOptions) {
   if (options.onIcarusPublish) {
     app.post(
       '/api/icarus/publish',
-      express.json({ limit: '50mb' }),
+      express.json({ limit: '150mb' }),
       (req, res, next) => {
         privateResponse(res);
         Promise.resolve(options.onIcarusPublish!(req, res)).catch(next);
