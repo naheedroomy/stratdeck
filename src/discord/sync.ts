@@ -1,12 +1,20 @@
-import { isEligibleMessage, projectStrategy } from '../core/projection.js';
+import { deriveTags, isEligibleMessage, projectStrategy } from '../core/projection.js';
 import type { SourceMessage } from '../core/types.js';
 import { inScope } from '../core/config.js';
 import { Store } from '../storage/database.js';
 import { MediaStore } from '../storage/media.js';
+import { stripPrivatePrefix } from './writer.js';
+
+export interface DiscordCategoryInfo {
+  id: string;
+  name: string;
+  position: number;
+  isPrivate?: boolean;
+}
 
 export interface DiscordSource {
   guild(): Promise<{ id: string; name: string }>;
-  categories(): Promise<{ id: string; name: string; position: number }[]>;
+  categories(): Promise<DiscordCategoryInfo[]>;
   channels(): Promise<{ id: string; categoryId: string | null; name: string; position: number }[]>;
   history(channelId: string): Promise<SourceMessage[]>;
   message(channelId: string, messageId: string): Promise<SourceMessage | null>;
@@ -15,6 +23,7 @@ export interface DiscordSource {
 export class SyncWorker {
   private running = new Set<string>();
   private reconciledScope?: Set<string>;
+  private discoveredCategoryIds = new Set<string>();
 
   constructor(
     private api: DiscordSource,
@@ -27,20 +36,25 @@ export class SyncWorker {
   ) {}
 
   enqueue(id: string) {
-    // Never enqueue Icarus-managed strategy channels for Discord->Stratdeck overwrite
-    if (this.isIcarusManagedStrategyChannel(id)) return;
     this.store.enqueue(id, this.debounceMs);
   }
 
-  private isIcarusManagedStrategyChannel(channelId: string): boolean {
-    const managed = this.store.getManagedStrategy(channelId);
-    return Boolean(managed?.icarusStrategyId);
+  private effectiveCategoryIds(): Set<string> {
+    const ids = new Set<string>(this.cfg.includedCategoryIds);
+    for (const id of this.discoveredCategoryIds) ids.add(id);
+    for (const m of this.store.listManagedCategories()) {
+      ids.add(m.id);
+      if (m.discordCategoryId) ids.add(m.discordCategoryId);
+    }
+    return ids;
   }
 
   private isChannelInSyncScope(channel: { id: string; categoryId: string | null; name?: string }): boolean {
-    if (this.isIcarusManagedStrategyChannel(channel.id)) return false;
     if (this.store.managedLineupsChannelIds().has(channel.id)) return true;
-    return inScope(channel, this.cfg);
+    return inScope(channel, {
+      includedCategoryIds: this.effectiveCategoryIds(),
+      excludedChannelIds: this.cfg.excludedChannelIds,
+    });
   }
 
   async reconcile() {
@@ -49,19 +63,69 @@ export class SyncWorker {
       this.api.categories(),
       this.api.channels(),
     ]);
-    const selected = categories.filter(c => this.cfg.includedCategoryIds.has(c.id));
-    const readable = { ...this.cfg, includedCategoryIds: new Set(selected.map(c => c.id)) };
+
+    // Identify all strat-based categories on Discord (1:1 with Stratdeck):
+    // included in categories.txt, already managed, or containing att-/def-/lineups channels.
+    const stratCategoryIdsFromChannels = new Set<string>();
+    for (const ch of channels) {
+      if (ch.categoryId && deriveTags(ch.name).length > 0) {
+        stratCategoryIdsFromChannels.add(ch.categoryId);
+      }
+    }
+    const managedCategoryIds = new Set(
+      this.store.listManagedCategories().flatMap(m => [m.id, ...(m.discordCategoryId ? [m.discordCategoryId] : [])]),
+    );
+
+    const selected = categories.filter(
+      c =>
+        this.cfg.includedCategoryIds.has(c.id) ||
+        managedCategoryIds.has(c.id) ||
+        stratCategoryIdsFromChannels.has(c.id),
+    );
+    this.discoveredCategoryIds = new Set(selected.map(c => c.id));
+
+    // Sync Discord category privacy (1:1) into managed_categories and prune categories deleted on Discord.
+    const liveCategoryIds = new Set(categories.map(c => c.id));
+    for (const m of this.store.listManagedCategories()) {
+      if (m.discordCategoryId && !liveCategoryIds.has(m.discordCategoryId)) {
+        this.store.deleteCategory(m.id);
+      }
+    }
+    for (const c of selected) {
+      if (c.isPrivate !== undefined) {
+        const existing = this.store.getManagedCategory(c.id);
+        this.store.upsertManagedCategory({
+          id: c.id,
+          icarusFolderId: existing?.icarusFolderId ?? null,
+          name: stripPrivatePrefix(c.name),
+          position: c.position,
+          visibility: c.isPrivate ? 'private' : 'visible',
+          discordCategoryId: c.id,
+          discordLineupsChannelId: existing?.discordLineupsChannelId ?? null,
+          source: existing?.source ?? 'discord',
+        });
+      }
+    }
+
+    const normalizedSelected = selected.map(c => ({
+      ...c,
+      name: stripPrivatePrefix(c.name),
+    }));
+
+    const readable = {
+      includedCategoryIds: new Set(selected.map(c => c.id)),
+      excludedChannelIds: this.cfg.excludedChannelIds,
+    };
     const managedLineups = this.store.managedLineupsChannelIds();
 
     const scope = new Set(
       channels
-        .filter(c => !this.isIcarusManagedStrategyChannel(c.id) && (managedLineups.has(c.id) || inScope(c, readable)))
+        .filter(c => managedLineups.has(c.id) || inScope(c, readable))
         .map(c => c.id),
     );
     this.reconciledScope = scope;
 
     for (const old of this.store.listStrategies()) {
-      if (this.isIcarusManagedStrategyChannel(old.id)) continue;
       if (!scope.has(old.id)) this.unavailable(old.id);
     }
 
@@ -70,7 +134,7 @@ export class SyncWorker {
     else this.store.setMeta('lastSuccessfulReconciliation', new Date().toISOString());
 
     this.store.setMeta('guild', guild);
-    this.store.setMeta('categories', selected);
+    this.store.setMeta('categories', normalizedSelected);
     for (const id of scope) this.enqueue(id);
     this.log('reconcile', { categories: selected.length, channels: scope.size });
   }
@@ -83,7 +147,7 @@ export class SyncWorker {
       try {
         const current = (await this.api.channels()).find(c => c.id === id);
         if (!current || !this.isChannelInSyncScope(current)) {
-          if (!this.isIcarusManagedStrategyChannel(id)) this.unavailable(id);
+          this.unavailable(id);
           this.store.done(id, row.generation);
           continue;
         }
@@ -163,7 +227,6 @@ export class SyncWorker {
   }
 
   async handleMessage(channelId: string, messageId?: string) {
-    if (this.isIcarusManagedStrategyChannel(channelId)) return;
     if (messageId) {
       await this.api.message(channelId, messageId).catch(() => null);
     }

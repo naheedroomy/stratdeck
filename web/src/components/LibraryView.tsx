@@ -9,8 +9,16 @@ import { Markdown } from "../Markdown.js";
 import { buildStrategyPath, type SideTab } from "../router.js";
 import { extractYouTubeLinks } from "../youtube.js";
 import { CategoryLabel } from "./CategoryLabel.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { CopyLinkButton } from "./CopyLinkButton.js";
-import { Arrow, ExpandIcon, EyeIcon, LockIcon, SearchIcon } from "./Icons.js";
+import {
+  Arrow,
+  ExpandIcon,
+  EyeIcon,
+  LockIcon,
+  SearchIcon,
+  TrashIcon,
+} from "./Icons.js";
 import { Notice } from "./Notice.js";
 
 export type { SideTab };
@@ -58,6 +66,7 @@ export function LibraryView({
   onOpenStrategy,
   onZoom,
   onToggleVisibility,
+  onDeleteCategory,
 }: {
   library: Library | null;
   category: string;
@@ -77,11 +86,14 @@ export function LibraryView({
     categoryId: string,
     next: CategoryVisibility,
   ) => Promise<string | null>;
+  onDeleteCategory?: (categoryId: string) => Promise<string | null>;
 }) {
   const [visBusyById, setVisBusyById] = useState<Record<string, boolean>>({});
   const [visMessageById, setVisMessageById] = useState<Record<string, string>>(
     {},
   );
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const activeCategory = category
     ? library?.categories.find((item) => item.id === category)
     : undefined;
@@ -160,9 +172,43 @@ export function LibraryView({
             </button>
           )}
           {activeCategoryName && <CopyLinkButton />}
+          {isAdmin && activeCategory && onDeleteCategory && (
+            <button
+              type="button"
+              className="danger-btn"
+              onClick={() => setConfirmDeleteOpen(true)}
+              title="Delete category on Stratdeck and Discord"
+            >
+              <TrashIcon />
+              <span>Delete</span>
+            </button>
+          )}
         </div>
       </div>
       {visMessage && <Notice>{visMessage}</Notice>}
+      {activeCategory && onDeleteCategory && (
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title={`Delete "${activeCategory.name}"?`}
+          description="This will permanently delete this category and all of its strategy and lineup channels on both Discord and Stratdeck."
+          confirmLabel="Delete category"
+          busy={deleteBusy}
+          onCancel={() => setConfirmDeleteOpen(false)}
+          onConfirm={async () => {
+            const targetId = activeCategory.id;
+            setDeleteBusy(true);
+            try {
+              const warning = await onDeleteCategory(targetId);
+              setConfirmDeleteOpen(false);
+              if (warning) {
+                setVisMessageById((prev) => ({ ...prev, [targetId]: warning }));
+              }
+            } finally {
+              setDeleteBusy(false);
+            }
+          }}
+        />
+      )}
       <div className="filters">
         <div className="search">
           <label htmlFor="search">

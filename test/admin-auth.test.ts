@@ -77,6 +77,8 @@ describe('admin auth, category visibility, and notes editing', () => {
           noteCalls.push({ channelId: discordChannelId, messageId: discordMessageId, markdown });
           return { messageId: discordMessageId ?? '777001' };
         },
+        async deleteCategoryWithChannels() {},
+        async deleteChannel() {},
       },
     });
 

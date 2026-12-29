@@ -64,36 +64,37 @@ export class IcarusPublishService {
 
   async publishFolder(payload: IcarusPublishPayload) {
     const now = new Date().toISOString();
-    const existingCategory = this.store.getManagedCategoryByIcarusFolder(payload.folderId);
-    const visibility = existingCategory?.visibility ?? 'private';
+    // Icarus is stateless: every publish always creates a fresh private copy on Discord & Stratdeck.
+    const visibility = 'private' as const;
 
-    let discordCategoryId = existingCategory?.discordCategoryId ?? null;
-    let discordLineupsChannelId = existingCategory?.discordLineupsChannelId ?? null;
+    let discordCategoryId: string | null = null;
+    let discordLineupsChannelId: string | null = null;
     let discordError: string | undefined;
 
     if (this.discord) {
       try {
         discordCategoryId = await this.discord.ensureCategory({
           name: payload.folderName,
-          existingDiscordCategoryId: discordCategoryId,
+          existingDiscordCategoryId: null,
           visibility,
         });
         discordLineupsChannelId = await this.discord.ensureLineupsChannel({
           discordCategoryId,
-          existingChannelId: discordLineupsChannelId,
+          existingChannelId: null,
         });
       } catch (err) {
         discordError = err instanceof Error ? err.message : 'Discord category sync failed';
       }
     }
 
-    const categoryId = existingCategory?.id ?? discordCategoryId ?? `icarus:${payload.folderId}`;
+    const uniqueSuffix = createHash('sha256').update(`${payload.folderId}:${now}:${Math.random()}`).digest('hex').slice(0, 10);
+    const categoryId = discordCategoryId ?? `icarus:${payload.folderId}:${uniqueSuffix}`;
     const existingCategories = this.store.listCategories(true);
-    const position = existingCategory?.position ?? existingCategories.length;
+    const position = existingCategories.length;
 
     const category = this.store.upsertManagedCategory({
       id: categoryId,
-      icarusFolderId: payload.folderId,
+      icarusFolderId: null,
       name: payload.folderName,
       position,
       visibility,
@@ -106,10 +107,6 @@ export class IcarusPublishService {
       this.onLineupsChannelReady(discordLineupsChannelId);
     }
 
-    // Track which strategies are still present in this folder
-    const previousManagedStrategies = this.store.listManagedStrategiesForCategory(category.id);
-    const incomingIcarusIds = new Set(payload.strategies.map(s => s.strategyId));
-
     const publishedStrategyIds: string[] = [];
 
     // Sort attack strategies first, then defense, preserving their folder order
@@ -120,16 +117,15 @@ export class IcarusPublishService {
 
     for (let sIdx = 0; sIdx < orderedStrategies.length; sIdx++) {
       const stratInput = orderedStrategies[sIdx]!;
-      const existingManaged = this.store.getManagedStrategyByIcarusId(stratInput.strategyId);
       const sourceName = formatDiscordChannelName(stratInput.side, stratInput.name);
 
-      let discordChannelId = existingManaged?.discordChannelId ?? null;
+      let discordChannelId: string | null = null;
       if (this.discord && discordCategoryId && !discordError) {
         try {
           discordChannelId = await this.discord.ensureStrategyChannel({
             discordCategoryId,
             channelName: sourceName,
-            existingChannelId: discordChannelId,
+            existingChannelId: null,
             position: sIdx + 1,
           });
         } catch (err) {
@@ -137,10 +133,7 @@ export class IcarusPublishService {
         }
       }
 
-      const strategyId = existingManaged?.id ?? discordChannelId ?? `icarus:${stratInput.strategyId}`;
-      const savedOverview = existingManaged?.overviewMarkdown?.trim() || null;
-      const savedStepNotes = this.store.getStepNotesMap(strategyId);
-
+      const strategyId = discordChannelId ?? `icarus:${stratInput.strategyId}:${uniqueSuffix}`;
       const orderedPages = [...stratInput.pages].sort((a, b) => a.sortIndex - b.sortIndex);
       const steps: Strategy['steps'] = [];
       const discordUploads: DiscordStepUpload[] = [];
@@ -152,31 +145,26 @@ export class IcarusPublishService {
         const filename = `step-${pIdx + 1}.${ext}`;
         const saved = await this.media.saveBuffer(raw, page.mimeType, filename);
 
-        const persistedNote = savedStepNotes.get(page.pageId)?.markdown?.trim() ?? '';
-        const stepNotes = persistedNote
-          ? [{ messageId: savedStepNotes.get(page.pageId)?.discordMessageId ?? `note-${page.pageId}`, markdown: persistedNote }]
-          : [];
-
         steps.push({
           id: page.pageId,
           messageIds: [page.pageId],
-          notes: stepNotes,
+          notes: [],
           images: [{ attachmentId: `${page.pageId}-${saved.hash.slice(0, 12)}`, file: `images/${saved.file}` }],
         });
 
         discordUploads.push({
           stepKey: page.pageId,
-          markdown: persistedNote,
+          markdown: '',
           image: { name: filename, data: raw },
         });
       }
 
-      let overviewDiscordMessageId = existingManaged?.overviewDiscordMessageId ?? null;
+      let overviewDiscordMessageId: string | null = null;
       if (this.discord && discordChannelId && !discordError) {
         try {
           const synced = await this.discord.syncStrategyChannelMessages({
             discordChannelId,
-            overviewMarkdown: savedOverview,
+            overviewMarkdown: null,
             steps: discordUploads,
           });
           overviewDiscordMessageId = synced.overviewMessageId;
@@ -184,7 +172,6 @@ export class IcarusPublishService {
             const msgId = synced.stepMessageIds[step.id];
             if (msgId) {
               step.messageIds = [msgId];
-              if (step.notes[0]) step.notes[0].messageId = msgId;
               this.store.setStepDiscordMessageId(strategyId, step.id, msgId);
             }
           }
@@ -196,19 +183,15 @@ export class IcarusPublishService {
       this.store.upsertManagedStrategy({
         id: strategyId,
         categoryId: category.id,
-        icarusStrategyId: stratInput.strategyId,
+        icarusStrategyId: null,
         side: stratInput.side,
         discordChannelId,
-        overviewMarkdown: savedOverview,
+        overviewMarkdown: null,
         overviewDiscordMessageId,
       });
 
-      const overview = savedOverview
-        ? [{ messageId: overviewDiscordMessageId ?? `overview-${strategyId}`, markdown: savedOverview }]
-        : [];
-
       const revision = createHash('sha256')
-        .update(JSON.stringify({ id: strategyId, sourceName, overview, steps }))
+        .update(JSON.stringify({ id: strategyId, sourceName, overview: [], steps }))
         .digest('hex');
 
       const strategy: Strategy = {
@@ -218,7 +201,7 @@ export class IcarusPublishService {
         sourceName,
         title: displayTitle(sourceName),
         tags: [stratInput.side],
-        overview,
+        overview: [],
         steps,
         sourceMessages: [],
         revision,
@@ -231,13 +214,6 @@ export class IcarusPublishService {
 
       this.store.publish(strategy);
       publishedStrategyIds.push(strategyId);
-    }
-
-    // Mark strategies that were removed from the Icarus folder as unavailable
-    for (const prev of previousManagedStrategies) {
-      if (prev.icarusStrategyId && !incomingIcarusIds.has(prev.icarusStrategyId)) {
-        this.store.markStrategyUnavailable(prev.id);
-      }
     }
 
     this.store.setMeta('lastSuccessfulSync', now);

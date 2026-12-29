@@ -29,7 +29,7 @@ describe('Icarus folder publish & Discord mirroring', () => {
     expect(formatDiscordChannelName('defense', 'def_a_hold')).toBe('def-a-hold');
   });
 
-  it('publishes an Icarus folder as private, creates att-/def-/lineups channels, and preserves Stratdeck notes on republish', async () => {
+  it('publishes each Icarus folder as a fresh private copy with att-/def-/lineups channels', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'stratdeck-icarus-'));
     dirs.push(dir);
     const store = new Store(join(dir, 'test.sqlite'));
@@ -42,43 +42,40 @@ describe('Icarus folder publish & Discord mirroring', () => {
     const png1 = (await sharp({ create: { width: 32, height: 32, channels: 4, background: { r: 20, g: 80, b: 140, alpha: 1 } } }).png().toBuffer()).toString('base64');
     const png2 = (await sharp({ create: { width: 32, height: 32, channels: 4, background: { r: 160, g: 40, b: 40, alpha: 1 } } }).png().toBuffer()).toString('base64');
 
-    const createdCategories: Array<{ name: string; visibility: string }> = [];
+    const createdCategories: Array<{ id: string; name: string; visibility: string }> = [];
     const createdChannels: string[] = [];
     let lineupsCreated = 0;
-    const syncedMessages: Array<{ channelId: string; overview: string | null; stepNotes: string[] }> = [];
 
     const fakeDiscord: DiscordPublisher = {
       async ensureCategory(input) {
-        createdCategories.push({ name: input.name, visibility: input.visibility });
-        return input.existingDiscordCategoryId ?? '100001';
+        const id = String(100001 + createdCategories.length);
+        createdCategories.push({ id, name: input.name, visibility: input.visibility });
+        return id;
       },
       async setCategoryVisibility() {},
-      async ensureLineupsChannel(input) {
-        if (!input.existingChannelId) lineupsCreated++;
-        return input.existingChannelId ?? '100099';
+      async ensureLineupsChannel() {
+        lineupsCreated++;
+        return String(100090 + lineupsCreated);
       },
       async ensureStrategyChannel(input) {
-        if (!input.existingChannelId) createdChannels.push(input.channelName);
-        return input.existingChannelId ?? String(200000 + createdChannels.length);
+        createdChannels.push(input.channelName);
+        return String(200000 + createdChannels.length);
       },
       async syncStrategyChannelMessages(input) {
-        syncedMessages.push({
-          channelId: input.discordChannelId,
-          overview: input.overviewMarkdown,
-          stepNotes: input.steps.map(s => s.markdown),
-        });
         const stepMessageIds: Record<string, string> = {};
         input.steps.forEach((s, i) => {
           stepMessageIds[s.stepKey] = String(300000 + i);
         });
         return {
-          overviewMessageId: input.overviewMarkdown ? '299999' : null,
+          overviewMessageId: '299999',
           stepMessageIds,
         };
       },
       async updateNoteMessage({ discordMessageId }) {
         return { messageId: discordMessageId ?? '399999' };
       },
+      async deleteCategoryWithChannels() {},
+      async deleteChannel() {},
     };
 
     const service = new IcarusPublishService(store, media, fakeDiscord);
@@ -109,7 +106,6 @@ describe('Icarus folder publish & Discord mirroring', () => {
       });
       expect(unauth.status).toBe(401);
 
-      // Publish folder with 1 Attack + 1 Defense strat
       const payload = {
         folderId: 'folder-ascent-1',
         folderName: 'Ascent - Jett, Kayo, Killjoy, Omen, Sova',
@@ -131,57 +127,32 @@ describe('Icarus folder publish & Discord mirroring', () => {
         ],
       };
 
-      const pubRes = await fetch(`${base}/api/icarus/publish`, {
+      const pub1 = await fetch(`${base}/api/icarus/publish`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer xeno-secret-token',
         },
         body: JSON.stringify(payload),
-      });
-      expect(pubRes.status).toBe(200);
-      const pubBody = await pubRes.json();
-      expect(pubBody.visibility).toBe('private');
-      expect(pubBody.discordLineupsChannelId).toBe('100099');
-      expect(pubBody.publishedCount).toBe(2);
-      expect(createdCategories).toEqual([
-        { name: 'Ascent - Jett, Kayo, Killjoy, Omen, Sova', visibility: 'private' },
-      ]);
+      }).then(r => r.json());
+      expect(pub1.visibility).toBe('private');
+      expect(pub1.publishedCount).toBe(2);
       expect(createdChannels).toEqual(['att-a-default', 'def-b-retake']);
       expect(lineupsCreated).toBe(1);
 
-      // Admin edits notes on strat 1
-      const stratId = store.getManagedStrategyByIcarusId('icarus-s1')!.id;
-      store.updateStrategyNotes(stratId, { overview: 'Play slow for info' });
-      store.updateStrategyNotes(stratId, { stepId: 'page-1', stepMarkdown: 'Flash tree before entry' });
-
-      // Republish updated screenshot from Icarus -> notes MUST survive and sync to Discord!
-      const repubRes = await fetch(`${base}/api/icarus/publish`, {
+      // Publishing the same Icarus folder again creates a brand new independent copy
+      const pub2 = await fetch(`${base}/api/icarus/publish`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer xeno-secret-token',
         },
-        body: JSON.stringify({
-          ...payload,
-          strategies: [
-            {
-              ...payload.strategies[0]!,
-              pages: [{ pageId: 'page-1', name: 'Setup v2', sortIndex: 0, imageBase64: png2 }],
-            },
-            payload.strategies[1]!,
-          ],
-        }),
-      });
-      expect(repubRes.status).toBe(200);
-
-      const reloaded = store.getStrategy(stratId);
-      expect(reloaded?.overview[0]?.markdown).toBe('Play slow for info');
-      expect(reloaded?.steps[0]?.notes[0]?.markdown).toBe('Flash tree before entry');
-      // Last sync for strat 1 carried the preserved notes to Discord
-      const lastSyncForStrat1 = syncedMessages.filter(m => m.channelId === stratId).at(-1);
-      expect(lastSyncForStrat1?.overview).toBe('Play slow for info');
-      expect(lastSyncForStrat1?.stepNotes).toEqual(['Flash tree before entry']);
+        body: JSON.stringify(payload),
+      }).then(r => r.json());
+      expect(pub2.categoryId).not.toBe(pub1.categoryId);
+      expect(createdCategories).toHaveLength(2);
+      expect(lineupsCreated).toBe(2);
+      expect(store.listCategories(true)).toHaveLength(2);
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
       store.close();

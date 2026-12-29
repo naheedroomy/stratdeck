@@ -546,6 +546,162 @@ input::placeholder {
   gap: 8px;
 }
 
+/* Sidebar visibility & map filters */
+.sidebar-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 2px 12px;
+}
+
+.sidebar-vis-filter {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sidebar-vis-filter button {
+  min-height: 26px;
+  padding: 4px 6px;
+  margin: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.sidebar-vis-filter button:hover:not(.active) {
+  background: var(--secondary);
+  color: var(--ink);
+}
+
+.sidebar-vis-filter button.active {
+  background: var(--raised-primary-bg);
+  box-shadow: var(--raised-rim);
+  color: var(--primary-fg);
+}
+
+.sidebar-map-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-map-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 28px 5px 10px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--input);
+  border-radius: var(--r-control);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sidebar-map-select:hover {
+  background: var(--secondary);
+}
+
+.sidebar-map-select option {
+  background: var(--card);
+  color: var(--ink);
+}
+
+.sidebar-map-wrap .chevron-down {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+  color: var(--muted);
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar-empty {
+  margin: 8px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Admin Delete buttons & Confirm Dialog */
+.strategy-nav-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.danger-btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: var(--r-control);
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  color: var(--attack-ink);
+}
+
+.danger-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.48);
+  color: #fecaca;
+}
+
+.danger-solid-btn {
+  background: linear-gradient(180deg, #f26060 0%, #dc2626 100%);
+  border: 0;
+  box-shadow: var(--raised-rim);
+  color: var(--primary-fg);
+}
+
+.danger-solid-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #f57373 0%, #ef4444 100%);
+  border: 0;
+}
+
+.confirm-dialog[open] {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--r-dialog);
+  padding: 22px 24px 20px;
+  width: min(420px, 92vw);
+  box-shadow: var(--shadow-menu);
+}
+
+.confirm-dialog::backdrop {
+  background: rgba(9, 9, 11, 0.78);
+}
+
+.confirm-dialog h2 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+.confirm-dialog p {
+  margin-bottom: 18px;
+  line-height: 1.55;
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ==========================================================================
    App Shell & Sidebar (Desktop)
    ========================================================================== */

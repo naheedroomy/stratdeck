@@ -11,12 +11,14 @@ import {
   type SideTab,
 } from "../router.js";
 import { CategoryLabel } from "./CategoryLabel.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { CopyLinkButton } from "./CopyLinkButton.js";
 import {
   Arrow,
   ChevronDown,
   ExpandIcon,
   PencilIcon,
+  TrashIcon,
 } from "./Icons.js";
 import { Notice } from "./Notice.js";
 
@@ -150,6 +152,7 @@ export function Walkthrough({
   onRefresh,
   onZoom,
   onSaveNotes,
+  onDeleteStrategy,
 }: {
   library: Library | null;
   strategy: Strategy | null;
@@ -171,6 +174,7 @@ export function Walkthrough({
     strategyId: string,
     patch: { overview?: string; stepId?: string; stepMarkdown?: string },
   ) => Promise<string | null>;
+  onDeleteStrategy?: (strategyId: string) => Promise<string | null>;
 }) {
   const activeStepRef = useRef<HTMLAnchorElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(
@@ -178,6 +182,8 @@ export function Walkthrough({
   );
   const [editingTarget, setEditingTarget] = useState<string | null>(null);
   const [noteNotice, setNoteNotice] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
     setEditingTarget(null);
@@ -322,8 +328,43 @@ export function Walkthrough({
             </div>
           )}
         </div>
-        {strategy && !unavailable && <CopyLinkButton />}
+        {strategy && !unavailable && (
+          <div className="strategy-nav-actions">
+            <CopyLinkButton />
+            {isAdmin && onDeleteStrategy && (
+              <button
+                type="button"
+                className="danger-btn"
+                onClick={() => setConfirmDeleteOpen(true)}
+                title="Delete strategy on Stratdeck and Discord"
+              >
+                <TrashIcon />
+                <span>Delete</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
+      {strategy && !unavailable && onDeleteStrategy && (
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title={`Delete "${strategy.title}"?`}
+          description={`This will permanently delete #${strategy.sourceName} on Discord and remove this strategy from Stratdeck.`}
+          confirmLabel="Delete strategy"
+          busy={deleteBusy}
+          onCancel={() => setConfirmDeleteOpen(false)}
+          onConfirm={async () => {
+            setDeleteBusy(true);
+            try {
+              const warning = await onDeleteStrategy(strategy.id);
+              setConfirmDeleteOpen(false);
+              if (warning) setNoteNotice(warning);
+            } finally {
+              setDeleteBusy(false);
+            }
+          }}
+        />
+      )}
       {strategyBusy && <p role="status">Loading walkthrough…</p>}
       {strategyError && (
         <Notice>

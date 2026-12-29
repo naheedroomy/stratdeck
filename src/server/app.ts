@@ -15,6 +15,8 @@ export interface DiscordAdminBridge {
     target?: 'overview' | 'step';
     stepNumber?: number;
   }): Promise<{ messageId: string | null }>;
+  deleteCategoryWithChannels(discordCategoryId: string): Promise<void>;
+  deleteChannel(discordChannelId: string): Promise<void>;
 }
 
 export interface CreateAppOptions {
@@ -336,6 +338,64 @@ export function createApp(options: CreateAppOptions) {
     res.json({
       strategy: result.strategy,
       discordSynced,
+      ...(discordError ? { discordError } : {}),
+    });
+  });
+
+  app.delete('/api/admin/categories/:id', auth, requireAdmin, async (req, res) => {
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Request rejected' });
+    const categoryId = String(req.params.id);
+    const managed = options.store.getManagedCategory(categoryId);
+    const discordCategoryId = managed?.discordCategoryId ?? (/^\d+$/.test(categoryId) ? categoryId : null);
+
+    let discordDeleted = false;
+    let discordError: string | undefined;
+    if (options.discordAdmin && discordCategoryId) {
+      try {
+        await options.discordAdmin.deleteCategoryWithChannels(discordCategoryId);
+        discordDeleted = true;
+      } catch (err) {
+        discordError = err instanceof Error ? err.message : 'Unable to delete category on Discord';
+      }
+    }
+
+    const removed = options.store.deleteCategory(categoryId);
+    if (!removed && !discordDeleted) {
+      return res.status(404).json({ error: 'Category not found' });
+    }
+    res.json({
+      deleted: true,
+      id: categoryId,
+      discordDeleted,
+      ...(discordError ? { discordError } : {}),
+    });
+  });
+
+  app.delete('/api/admin/strategies/:id', auth, requireAdmin, async (req, res) => {
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Request rejected' });
+    const strategyId = String(req.params.id);
+    const managed = options.store.getManagedStrategy(strategyId);
+    const discordChannelId = managed?.discordChannelId ?? (/^\d+$/.test(strategyId) ? strategyId : null);
+
+    let discordDeleted = false;
+    let discordError: string | undefined;
+    if (options.discordAdmin && discordChannelId) {
+      try {
+        await options.discordAdmin.deleteChannel(discordChannelId);
+        discordDeleted = true;
+      } catch (err) {
+        discordError = err instanceof Error ? err.message : 'Unable to delete channel on Discord';
+      }
+    }
+
+    const removed = options.store.deleteStrategy(strategyId);
+    if (!removed && !discordDeleted) {
+      return res.status(404).json({ error: 'Strategy not found' });
+    }
+    res.json({
+      deleted: true,
+      id: strategyId,
+      discordDeleted,
       ...(discordError ? { discordError } : {}),
     });
   });

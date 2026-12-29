@@ -491,6 +491,67 @@ function App() {
       : null;
   };
 
+  const handleDeleteCategory = async (
+    categoryId: string,
+  ): Promise<string | null> => {
+    const res = await api<{
+      deleted: boolean;
+      id: string;
+      discordDeleted: boolean;
+      discordError?: string;
+    }>(`/admin/categories/${encodeURIComponent(categoryId)}`, {
+      method: "DELETE",
+    });
+    const remainingCategories = (library?.categories ?? []).filter(
+      (c) => c.id !== categoryId,
+    );
+    setLibrary((prev) =>
+      prev
+        ? {
+            ...prev,
+            categories: remainingCategories,
+            strategies: prev.strategies.filter(
+              (s) => s.categoryId !== categoryId,
+            ),
+          }
+        : prev,
+    );
+    const nextCat = remainingCategories[0];
+    if (nextCat) {
+      navigateLibrary(nextCat.id, side, true);
+    } else {
+      setCategory("");
+    }
+    return res.discordError
+      ? `Removed from Stratdeck, but Discord delete failed: ${res.discordError}`
+      : null;
+  };
+
+  const handleDeleteStrategy = async (
+    strategyId: string,
+  ): Promise<string | null> => {
+    const res = await api<{
+      deleted: boolean;
+      id: string;
+      discordDeleted: boolean;
+      discordError?: string;
+    }>(`/admin/strategies/${encodeURIComponent(strategyId)}`, {
+      method: "DELETE",
+    });
+    setLibrary((prev) =>
+      prev
+        ? {
+            ...prev,
+            strategies: prev.strategies.filter((s) => s.id !== strategyId),
+          }
+        : prev,
+    );
+    navigateLibrary(currentCategory, currentSide, true);
+    return res.discordError
+      ? `Removed from Stratdeck, but Discord delete failed: ${res.discordError}`
+      : null;
+  };
+
   const emptyLibrary =
     library?.categories.length === 0 && library.strategies.length === 0;
   const currentCategory = strategy?.categoryId || category;
@@ -672,6 +733,7 @@ function App() {
                 onNavigate={(stratId, step) => navigateStrategy(stratId, step)}
                 onChangeStep={changeStep}
                 onSaveNotes={handleSaveNotes}
+                onDeleteStrategy={handleDeleteStrategy}
                 onRefresh={async () => {
                   if (!strategy) return;
                   try {
@@ -714,6 +776,7 @@ function App() {
                 }
                 onZoom={(url, label) => setZoom({ url, label })}
                 onToggleVisibility={handleToggleVisibility}
+                onDeleteCategory={handleDeleteCategory}
               />
             )}
           </main>

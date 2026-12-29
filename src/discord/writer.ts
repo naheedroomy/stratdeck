@@ -52,6 +52,16 @@ const BOT_OVERWRITE_PERMISSIONS =
   P.ManageMessages;
 
 const NO_MENTIONS = { parse: [], users: [], roles: [], repliedUser: false } as const;
+const PRIVATE_PREFIX = '<<Private>> ';
+
+export function stripPrivatePrefix(name: string): string {
+  return name.replace(/^<<Private>>\s*/i, '').trim();
+}
+
+export function formatDiscordCategoryName(name: string, visibility: CategoryVisibility): string {
+  const clean = stripPrivatePrefix(name);
+  return (visibility === 'private' ? `${PRIVATE_PREFIX}${clean}` : clean).slice(0, 100);
+}
 
 function makeNonce(): string {
   // Discord nonces must be <= 25 chars
@@ -100,11 +110,12 @@ export class DiscordWriter implements DiscordPublisher {
     visibility: CategoryVisibility;
   }): Promise<string> {
     const guild = await this.getGuild();
+    const targetName = formatDiscordCategoryName(input.name, input.visibility);
     if (input.existingDiscordCategoryId) {
       const existing = await guild.channels.fetch(input.existingDiscordCategoryId).catch(() => null);
       if (existing && existing.type === ChannelType.GuildCategory) {
-        if (existing.name !== input.name) {
-          await existing.setName(input.name.slice(0, 100), 'Stratdeck sync');
+        if (existing.name !== targetName) {
+          await existing.setName(targetName, 'Stratdeck sync');
         }
         return existing.id;
       }
@@ -113,7 +124,7 @@ export class DiscordWriter implements DiscordPublisher {
     const permissionOverwrites =
       input.visibility === 'private' ? await this.privateOverwrites(guild) : [];
     const created = await guild.channels.create({
-      name: input.name.slice(0, 100),
+      name: targetName,
       type: ChannelType.GuildCategory,
       permissionOverwrites,
       reason: 'Stratdeck Icarus publish',
@@ -130,6 +141,11 @@ export class DiscordWriter implements DiscordPublisher {
     const category = channel as CategoryChannel;
     const overwrites = visibility === 'private' ? await this.privateOverwrites(guild) : [];
     await category.permissionOverwrites.set(overwrites, `Stratdeck visibility: ${visibility}`);
+
+    const targetName = formatDiscordCategoryName(category.name, visibility);
+    if (category.name !== targetName) {
+      await category.setName(targetName, `Stratdeck visibility: ${visibility}`);
+    }
 
     // Sync child channels so they inherit the updated category visibility.
     const allChannels = await guild.channels.fetch();
@@ -303,5 +319,28 @@ export class DiscordWriter implements DiscordPublisher {
       enforceNonce: true,
     });
     return { messageId: sent.id };
+  }
+
+  async deleteCategoryWithChannels(discordCategoryId: string): Promise<void> {
+    const guild = await this.getGuild();
+    const allChannels = await guild.channels.fetch();
+    // Delete child channels before the parent category (borrowed from discord-personal-bot)
+    for (const child of allChannels.values()) {
+      if (child && child.parentId === discordCategoryId) {
+        await child.delete('Stratdeck admin delete');
+      }
+    }
+    const category = allChannels.get(discordCategoryId) ?? (await guild.channels.fetch(discordCategoryId).catch(() => null));
+    if (category) {
+      await category.delete('Stratdeck admin delete');
+    }
+  }
+
+  async deleteChannel(discordChannelId: string): Promise<void> {
+    const guild = await this.getGuild();
+    const channel = await guild.channels.fetch(discordChannelId).catch(() => null);
+    if (channel) {
+      await channel.delete('Stratdeck admin delete');
+    }
   }
 }

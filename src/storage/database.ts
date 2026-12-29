@@ -466,6 +466,32 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
     this.db.prepare('DELETE FROM strategy_media WHERE strategy_id=?').run(id);
   }
 
+  deleteStrategy(id: string): boolean {
+    const existing = this.db.prepare('SELECT 1 FROM strategies WHERE id=?').get(id);
+    this.db.prepare('DELETE FROM strategy_media WHERE strategy_id=?').run(id);
+    this.db.prepare('DELETE FROM managed_step_notes WHERE strategy_id=?').run(id);
+    this.db.prepare('DELETE FROM managed_strategies WHERE id=?').run(id);
+    this.db.prepare('DELETE FROM queue WHERE channel_id=?').run(id);
+    this.db.prepare('DELETE FROM strategies WHERE id=?').run(id);
+    return Boolean(existing);
+  }
+
+  deleteCategory(categoryId: string): boolean {
+    const managed = this.getManagedCategory(categoryId);
+    const metaCategories = this.getMeta<Category[]>('categories') ?? [];
+    const inMeta = metaCategories.some(c => c.id === categoryId);
+    const stratRows = this.db.prepare('SELECT id FROM strategies WHERE category_id=?').all(categoryId) as { id: string }[];
+    for (const row of stratRows) {
+      this.deleteStrategy(row.id);
+    }
+    this.db.prepare('DELETE FROM managed_strategies WHERE category_id=?').run(categoryId);
+    this.db.prepare('DELETE FROM managed_categories WHERE id=?').run(categoryId);
+    if (inMeta) {
+      this.setMeta('categories', metaCategories.filter(c => c.id !== categoryId));
+    }
+    return Boolean(managed || inMeta || stratRows.length > 0);
+  }
+
   getStrategy(id: string) {
     const x = this.db.prepare('SELECT json FROM strategies WHERE id=? AND available=1').get(id) as { json: string } | undefined;
     const strategy = x ? parseStored(x.json) : null;
