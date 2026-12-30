@@ -10,6 +10,7 @@ import { DiscordClient } from './discord/client.js';
 import { DiscordWriter } from './discord/writer.js';
 import { SyncWorker } from './discord/sync.js';
 import {
+  DiscordOnlyPublishService,
   IcarusPublishService,
   createIcarusPublishHandler,
   createIcarusSyncStatusHandler,
@@ -37,6 +38,7 @@ const worker = new SyncWorker(
 const publishService = new IcarusPublishService(store, media, discordWriter, (lineupsChannelId) => {
   worker.enqueue(lineupsChannelId);
 });
+const discordOnlyPublishService = new DiscordOnlyPublishService(store, discordWriter);
 
 const app = createApp({
   store,
@@ -50,10 +52,16 @@ const app = createApp({
   onIcarusPublish: createIcarusPublishHandler({
     publishToken: config.ICARUS_PUBLISH_TOKEN,
     service: publishService,
+    discordOnlyService: discordOnlyPublishService,
+    gotrueUrl: config.ICARUS_GOTRUE_URL,
+    discordOnlyUserGuilds: config.discordOnlyUserGuilds,
   }),
   onIcarusSyncStatus: createIcarusSyncStatusHandler({
     publishToken: config.ICARUS_PUBLISH_TOKEN,
     store,
+    discord: discordWriter,
+    gotrueUrl: config.ICARUS_GOTRUE_URL,
+    discordOnlyUserGuilds: config.discordOnlyUserGuilds,
   }),
 });
 

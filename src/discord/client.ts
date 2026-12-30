@@ -11,7 +11,7 @@ export class DiscordClient implements DiscordSource {
   await client.login(token);
  }
  async destroy(){await this.client?.destroy();}
- async guild(){const client=this.client;if(!client)throw new Error('Discord client has not started');const cached=client.guilds.cache.get(this.guildId);return cached?.available?cached:await client.guilds.fetch({guild:this.guildId,force:true});}
+ async guild(guildIdOverride?:string){const client=this.client;if(!client)throw new Error('Discord client has not started');const targetId=guildIdOverride??this.guildId;const cached=client.guilds.cache.get(targetId);return cached?.available?cached:await client.guilds.fetch({guild:targetId,force:true});}
  private async fetchReadableChannels(){
   const guild=await this.guild();
   const [channels,member]=await Promise.all([guild.channels.fetch(),guild.members.me??guild.members.fetchMe()]);

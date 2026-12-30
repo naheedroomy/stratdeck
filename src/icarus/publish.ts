@@ -6,6 +6,7 @@ import type { Strategy } from '../core/types.js';
 import type { DiscordPublisher, DiscordStepUpload } from '../discord/writer.js';
 import type { Store } from '../storage/database.js';
 import type { MediaStore } from '../storage/media.js';
+import { resolveIcarusCaller, type ResolveCallerOptions } from './auth.js';
 
 const PublishPageSchema = z.object({
   pageId: z.string().min(1).max(128),
@@ -291,17 +292,152 @@ export class IcarusPublishService {
   }
 }
 
+/**
+ * Publishes an Icarus folder directly to a user's Discord server (Discord-only,
+ * never touching Stratdeck's playbook tables or media directory).
+ */
+export class DiscordOnlyPublishService {
+  constructor(
+    private readonly store: Store,
+    private readonly discord?: DiscordPublisher,
+  ) {}
+
+  async publishFolder(input: {
+    ownerUsername: string;
+    guildId: string;
+    payload: IcarusPublishPayload;
+  }) {
+    const { ownerUsername, guildId, payload } = input;
+    if (!this.discord) {
+      throw new Error('Discord bot is not connected');
+    }
+
+    const existingFolder = this.store.getDiscordOnlyFolder(ownerUsername, payload.folderId);
+    // New categories on Discord-only servers default to private (server owner + bot only).
+    const discordCategoryId = await this.discord.ensureCategory({
+      name: payload.folderName,
+      existingDiscordCategoryId: existingFolder?.discordCategoryId ?? null,
+      visibility: 'private',
+      guildId,
+    });
+    const discordLineupsChannelId = await this.discord.ensureLineupsChannel({
+      discordCategoryId,
+      existingChannelId: existingFolder?.discordLineupsChannelId ?? null,
+      guildId,
+    });
+
+    this.store.upsertDiscordOnlyFolder({
+      ownerUsername,
+      icarusFolderId: payload.folderId,
+      guildId,
+      folderName: payload.folderName,
+      discordCategoryId,
+      discordLineupsChannelId,
+    });
+
+    const orderedStrategies = [...payload.strategies].sort((a, b) => {
+      if (a.side !== b.side) return a.side === 'attack' ? -1 : 1;
+      return a.position - b.position;
+    });
+
+    let publishedCount = 0;
+    for (const stratInput of orderedStrategies) {
+      const existingStrat = this.store.getDiscordOnlyStrategy(ownerUsername, stratInput.strategyId);
+      const sourceName = formatDiscordChannelName(stratInput.side, stratInput.name);
+      const discordChannelId = await this.discord.ensureStrategyChannel({
+        discordCategoryId,
+        channelName: sourceName,
+        existingChannelId: existingStrat?.discordChannelId ?? null,
+        position: stratInput.position + 1,
+        guildId,
+      });
+
+      // Preserve any opening Notes edited directly in Discord
+      const existingOverview =
+        existingStrat?.discordChannelId && this.discord.readChannelOpeningNote
+          ? await this.discord.readChannelOpeningNote(discordChannelId, guildId).catch(() => null)
+          : null;
+
+      const orderedPages = [...stratInput.pages].sort((a, b) => a.sortIndex - b.sortIndex);
+      const discordUploads: DiscordStepUpload[] = orderedPages.map((page, pIdx) => {
+        const ext = page.mimeType === 'image/webp' ? 'webp' : page.mimeType === 'image/jpeg' ? 'jpg' : 'png';
+        return {
+          stepKey: page.pageId,
+          markdown: '',
+          image: {
+            name: `step-${pIdx + 1}.${ext}`,
+            data: Buffer.from(page.imageBase64, 'base64'),
+          },
+        };
+      });
+
+      await this.discord.syncStrategyChannelMessages({
+        discordChannelId,
+        overviewMarkdown: existingOverview,
+        steps: discordUploads,
+        guildId,
+      });
+
+      this.store.upsertDiscordOnlyStrategy({
+        ownerUsername,
+        icarusStrategyId: stratInput.strategyId,
+        icarusFolderId: payload.folderId,
+        side: stratInput.side,
+        discordChannelId,
+        icarusRevision: stratInput.revision ?? null,
+        icarusName: stratInput.name,
+      });
+      publishedCount++;
+    }
+
+    let removedCount = 0;
+    if (payload.allStrategyIds) {
+      const keepIds = new Set(payload.allStrategyIds);
+      const previous = this.store.listDiscordOnlyStrategiesForFolder(ownerUsername, payload.folderId);
+      for (const prev of previous) {
+        if (!keepIds.has(prev.icarusStrategyId)) {
+          if (prev.discordChannelId) {
+            await this.discord.deleteChannel(prev.discordChannelId, guildId).catch(() => undefined);
+          }
+          this.store.deleteDiscordOnlyStrategy(ownerUsername, prev.icarusStrategyId);
+          removedCount++;
+        }
+      }
+    }
+
+    return {
+      mode: 'discord-only' as const,
+      categoryId: discordCategoryId,
+      visibility: 'private' as const,
+      discordCategoryId,
+      discordLineupsChannelId,
+      publishedCount,
+      removedCount,
+      discordSynced: true,
+    };
+  }
+}
+
 export function createIcarusPublishHandler(options: {
   publishToken: string;
   service: IcarusPublishService;
+  discordOnlyService?: DiscordOnlyPublishService;
+  gotrueUrl?: string;
+  discordOnlyUserGuilds?: Map<string, string>;
+  fetchImpl?: typeof fetch;
 }) {
   return async (req: Request, res: Response) => {
     if (!options.publishToken) {
       res.status(503).json({ error: 'Icarus publishing is not configured on this server' });
       return;
     }
-    if (!verifyBearerToken(req.get('authorization'), options.publishToken)) {
+    const { authorized, caller } = await resolveIcarusCaller(req, options as ResolveCallerOptions);
+    if (!authorized) {
       res.status(401).json({ error: 'Unauthorized publish token' });
+      return;
+    }
+    if (caller.mode === 'none') {
+      res.status(403).json({ error: 'Publishing is not enabled for this account' });
       return;
     }
     const parsed = IcarusPublishSchema.safeParse(req.body);
@@ -310,13 +446,28 @@ export function createIcarusPublishHandler(options: {
       return;
     }
     try {
+      if (caller.mode === 'discord-only') {
+        if (!options.discordOnlyService) {
+          res.status(503).json({ error: 'Discord-only publishing is not available' });
+          return;
+        }
+        const result = await options.discordOnlyService.publishFolder({
+          ownerUsername: caller.username,
+          guildId: caller.guildId,
+          payload: parsed.data,
+        });
+        res.json(result);
+        return;
+      }
       const result = await options.service.publishFolder(parsed.data);
-      res.json(result);
+      res.json({ mode: 'stratdeck', ...result });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unexpected publish error';
       console.error(
         JSON.stringify({
           event: 'icarus_publish_error',
+          mode: caller.mode,
+          username: caller.username,
           folderId: parsed.data.folderId,
           folderName: parsed.data.folderName,
           error: message,
@@ -331,16 +482,40 @@ export function createIcarusPublishHandler(options: {
 export function createIcarusSyncStatusHandler(options: {
   publishToken: string;
   store: Store;
+  discord?: DiscordPublisher;
+  gotrueUrl?: string;
+  discordOnlyUserGuilds?: Map<string, string>;
+  fetchImpl?: typeof fetch;
 }) {
-  return (req: Request, res: Response) => {
+  return async (req: Request, res: Response) => {
     if (!options.publishToken) {
       res.status(503).json({ error: 'Icarus publishing is not configured on this server' });
       return;
     }
-    if (!verifyBearerToken(req.get('authorization'), options.publishToken)) {
+    const { authorized, caller } = await resolveIcarusCaller(req, options as ResolveCallerOptions);
+    if (!authorized) {
       res.status(401).json({ error: 'Unauthorized publish token' });
       return;
     }
-    res.json(options.store.getIcarusSyncStatus());
+    if (caller.mode === 'none') {
+      res.json({ enabled: false, mode: 'none', folders: {} });
+      return;
+    }
+    if (caller.mode === 'discord-only') {
+      const status = options.store.getDiscordOnlySyncStatus(caller.username);
+      // Prune any folder whose Discord category was manually deleted on the user's server
+      if (options.discord?.categoryExists) {
+        for (const [folderId, info] of Object.entries(status.folders)) {
+          const exists = await options.discord.categoryExists(info.categoryId, caller.guildId).catch(() => true);
+          if (!exists) {
+            options.store.deleteDiscordOnlyFolder(caller.username, folderId);
+            delete status.folders[folderId];
+          }
+        }
+      }
+      res.json({ enabled: true, mode: 'discord-only', folders: status.folders });
+      return;
+    }
+    res.json({ enabled: true, mode: 'stratdeck', ...options.store.getIcarusSyncStatus() });
   };
 }

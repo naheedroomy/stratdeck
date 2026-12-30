@@ -21,25 +21,32 @@ export interface DiscordPublisher extends DiscordAdminBridge {
     name: string;
     existingDiscordCategoryId: string | null;
     visibility: CategoryVisibility;
+    guildId?: string;
   }): Promise<string>;
   ensureLineupsChannel(input: {
     discordCategoryId: string;
     existingChannelId: string | null;
+    guildId?: string;
   }): Promise<string>;
   ensureStrategyChannel(input: {
     discordCategoryId: string;
     channelName: string;
     existingChannelId: string | null;
     position: number;
+    guildId?: string;
   }): Promise<string>;
   syncStrategyChannelMessages(input: {
     discordChannelId: string;
     overviewMarkdown: string | null;
     steps: DiscordStepUpload[];
+    guildId?: string;
   }): Promise<{
     overviewMessageId: string | null;
     stepMessageIds: Record<string, string>;
   }>;
+  readChannelOpeningNote?(discordChannelId: string, guildId?: string): Promise<string | null>;
+  categoryExists?(discordCategoryId: string, guildId?: string): Promise<boolean>;
+  deleteChannel(discordChannelId: string, guildId?: string): Promise<void>;
 }
 
 const BOT_OVERWRITE_PERMISSIONS =
@@ -90,8 +97,8 @@ function splitContent(text: string, maxLen = 1950): string[] {
 export class DiscordWriter implements DiscordPublisher {
   constructor(private readonly discord: DiscordClient) {}
 
-  private async getGuild(): Promise<Guild> {
-    return this.discord.guild();
+  private async getGuild(guildId?: string): Promise<Guild> {
+    return this.discord.guild(guildId);
   }
 
   private async privateOverwrites(guild: Guild) {
@@ -104,12 +111,19 @@ export class DiscordWriter implements DiscordPublisher {
     ];
   }
 
+  async categoryExists(discordCategoryId: string, guildId?: string): Promise<boolean> {
+    const guild = await this.getGuild(guildId);
+    const existing = await guild.channels.fetch(discordCategoryId).catch(() => null);
+    return Boolean(existing && existing.type === ChannelType.GuildCategory);
+  }
+
   async ensureCategory(input: {
     name: string;
     existingDiscordCategoryId: string | null;
     visibility: CategoryVisibility;
+    guildId?: string;
   }): Promise<string> {
-    const guild = await this.getGuild();
+    const guild = await this.getGuild(input.guildId);
     const targetName = formatDiscordCategoryName(input.name, input.visibility);
     if (input.existingDiscordCategoryId) {
       const existing = await guild.channels.fetch(input.existingDiscordCategoryId).catch(() => null);
@@ -159,8 +173,9 @@ export class DiscordWriter implements DiscordPublisher {
   async ensureLineupsChannel(input: {
     discordCategoryId: string;
     existingChannelId: string | null;
+    guildId?: string;
   }): Promise<string> {
-    const guild = await this.getGuild();
+    const guild = await this.getGuild(input.guildId);
     if (input.existingChannelId) {
       const existing = await guild.channels.fetch(input.existingChannelId).catch(() => null);
       if (existing && existing.type === ChannelType.GuildText && existing.parentId === input.discordCategoryId) {
@@ -188,8 +203,9 @@ export class DiscordWriter implements DiscordPublisher {
     channelName: string;
     existingChannelId: string | null;
     position: number;
+    guildId?: string;
   }): Promise<string> {
-    const guild = await this.getGuild();
+    const guild = await this.getGuild(input.guildId);
     const safeName = input.channelName.slice(0, 100);
     if (input.existingChannelId) {
       const existing = await guild.channels.fetch(input.existingChannelId).catch(() => null);
@@ -217,15 +233,30 @@ export class DiscordWriter implements DiscordPublisher {
     return created.id;
   }
 
+  async readChannelOpeningNote(discordChannelId: string, guildId?: string): Promise<string | null> {
+    const guild = await this.getGuild(guildId);
+    const fetched = await guild.channels.fetch(discordChannelId).catch(() => null);
+    if (!fetched || fetched.type !== ChannelType.GuildText) return null;
+    const channel = fetched as TextChannel;
+    const messages = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+    if (!messages || messages.size === 0) return null;
+    const oldest = [...messages.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp)[0];
+    if (!oldest || oldest.attachments.size > 0) return null;
+    const text = oldest.content.trim();
+    if (!text || text.toLowerCase() === 'notes') return null;
+    return text;
+  }
+
   async syncStrategyChannelMessages(input: {
     discordChannelId: string;
     overviewMarkdown: string | null;
     steps: DiscordStepUpload[];
+    guildId?: string;
   }): Promise<{
     overviewMessageId: string | null;
     stepMessageIds: Record<string, string>;
   }> {
-    const guild = await this.getGuild();
+    const guild = await this.getGuild(input.guildId);
     const fetched = await guild.channels.fetch(input.discordChannelId).catch(() => null);
     if (!fetched || fetched.type !== ChannelType.GuildText) {
       throw new Error('Discord strategy channel not found');
@@ -336,8 +367,8 @@ export class DiscordWriter implements DiscordPublisher {
     }
   }
 
-  async deleteChannel(discordChannelId: string): Promise<void> {
-    const guild = await this.getGuild();
+  async deleteChannel(discordChannelId: string, guildId?: string): Promise<void> {
+    const guild = await this.getGuild(guildId);
     const channel = await guild.channels.fetch(discordChannelId).catch(() => null);
     if (channel) {
       await channel.delete('Stratdeck admin delete');

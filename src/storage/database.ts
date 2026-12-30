@@ -86,6 +86,27 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
   discord_message_id TEXT,
   updated_at TEXT NOT NULL,
   PRIMARY KEY(strategy_id, step_key)
+);
+CREATE TABLE IF NOT EXISTS discord_only_folders(
+  owner_username TEXT NOT NULL,
+  icarus_folder_id TEXT NOT NULL,
+  guild_id TEXT NOT NULL,
+  folder_name TEXT NOT NULL,
+  discord_category_id TEXT,
+  discord_lineups_channel_id TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(owner_username, icarus_folder_id)
+);
+CREATE TABLE IF NOT EXISTS discord_only_strategies(
+  owner_username TEXT NOT NULL,
+  icarus_strategy_id TEXT NOT NULL,
+  icarus_folder_id TEXT NOT NULL,
+  side TEXT NOT NULL,
+  discord_channel_id TEXT,
+  icarus_revision INTEGER,
+  icarus_name TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(owner_username, icarus_strategy_id)
 );`);
     this.ensureSessionRoleColumn();
     this.ensureManagedStrategyColumns();
@@ -387,6 +408,179 @@ CREATE TABLE IF NOT EXISTS managed_step_notes(
         categoryId: cat.id,
         folderName: cat.name,
         visibility: cat.visibility,
+        strategies,
+      };
+    }
+    return { folders };
+  }
+
+  // --- Isolated Discord-Only Sync Tables (never exposed in Stratdeck playbook) ---
+
+  getDiscordOnlyFolder(ownerUsername: string, icarusFolderId: string) {
+    const row = this.db
+      .prepare('SELECT * FROM discord_only_folders WHERE owner_username=? AND icarus_folder_id=?')
+      .get(ownerUsername, icarusFolderId) as any;
+    return row
+      ? {
+          ownerUsername: row.owner_username as string,
+          icarusFolderId: row.icarus_folder_id as string,
+          guildId: row.guild_id as string,
+          folderName: row.folder_name as string,
+          discordCategoryId: (row.discord_category_id as string | null) ?? null,
+          discordLineupsChannelId: (row.discord_lineups_channel_id as string | null) ?? null,
+          updatedAt: row.updated_at as string,
+        }
+      : null;
+  }
+
+  upsertDiscordOnlyFolder(input: {
+    ownerUsername: string;
+    icarusFolderId: string;
+    guildId: string;
+    folderName: string;
+    discordCategoryId: string | null;
+    discordLineupsChannelId: string | null;
+  }) {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO discord_only_folders(owner_username, icarus_folder_id, guild_id, folder_name, discord_category_id, discord_lineups_channel_id, updated_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(owner_username, icarus_folder_id) DO UPDATE SET
+           guild_id=excluded.guild_id,
+           folder_name=excluded.folder_name,
+           discord_category_id=COALESCE(excluded.discord_category_id, discord_only_folders.discord_category_id),
+           discord_lineups_channel_id=COALESCE(excluded.discord_lineups_channel_id, discord_only_folders.discord_lineups_channel_id),
+           updated_at=excluded.updated_at`,
+      )
+      .run(
+        input.ownerUsername,
+        input.icarusFolderId,
+        input.guildId,
+        input.folderName,
+        input.discordCategoryId,
+        input.discordLineupsChannelId,
+        now,
+      );
+    return this.getDiscordOnlyFolder(input.ownerUsername, input.icarusFolderId)!;
+  }
+
+  deleteDiscordOnlyFolder(ownerUsername: string, icarusFolderId: string) {
+    this.db
+      .prepare('DELETE FROM discord_only_strategies WHERE owner_username=? AND icarus_folder_id=?')
+      .run(ownerUsername, icarusFolderId);
+    this.db
+      .prepare('DELETE FROM discord_only_folders WHERE owner_username=? AND icarus_folder_id=?')
+      .run(ownerUsername, icarusFolderId);
+  }
+
+  getDiscordOnlyStrategy(ownerUsername: string, icarusStrategyId: string) {
+    const row = this.db
+      .prepare('SELECT * FROM discord_only_strategies WHERE owner_username=? AND icarus_strategy_id=?')
+      .get(ownerUsername, icarusStrategyId) as any;
+    return row
+      ? {
+          ownerUsername: row.owner_username as string,
+          icarusStrategyId: row.icarus_strategy_id as string,
+          icarusFolderId: row.icarus_folder_id as string,
+          side: (row.side === 'defense' ? 'defense' : 'attack') as 'attack' | 'defense',
+          discordChannelId: (row.discord_channel_id as string | null) ?? null,
+          icarusRevision: typeof row.icarus_revision === 'number' ? (row.icarus_revision as number) : null,
+          icarusName: (row.icarus_name as string | null) ?? null,
+        }
+      : null;
+  }
+
+  listDiscordOnlyStrategiesForFolder(ownerUsername: string, icarusFolderId: string) {
+    const rows = this.db
+      .prepare('SELECT * FROM discord_only_strategies WHERE owner_username=? AND icarus_folder_id=?')
+      .all(ownerUsername, icarusFolderId) as any[];
+    return rows.map(row => ({
+      ownerUsername: row.owner_username as string,
+      icarusStrategyId: row.icarus_strategy_id as string,
+      icarusFolderId: row.icarus_folder_id as string,
+      side: (row.side === 'defense' ? 'defense' : 'attack') as 'attack' | 'defense',
+      discordChannelId: (row.discord_channel_id as string | null) ?? null,
+      icarusRevision: typeof row.icarus_revision === 'number' ? (row.icarus_revision as number) : null,
+      icarusName: (row.icarus_name as string | null) ?? null,
+    }));
+  }
+
+  upsertDiscordOnlyStrategy(input: {
+    ownerUsername: string;
+    icarusStrategyId: string;
+    icarusFolderId: string;
+    side: 'attack' | 'defense';
+    discordChannelId: string | null;
+    icarusRevision: number | null;
+    icarusName: string | null;
+  }) {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO discord_only_strategies(owner_username, icarus_strategy_id, icarus_folder_id, side, discord_channel_id, icarus_revision, icarus_name, updated_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(owner_username, icarus_strategy_id) DO UPDATE SET
+           icarus_folder_id=excluded.icarus_folder_id,
+           side=excluded.side,
+           discord_channel_id=COALESCE(excluded.discord_channel_id, discord_only_strategies.discord_channel_id),
+           icarus_revision=excluded.icarus_revision,
+           icarus_name=excluded.icarus_name,
+           updated_at=excluded.updated_at`,
+      )
+      .run(
+        input.ownerUsername,
+        input.icarusStrategyId,
+        input.icarusFolderId,
+        input.side,
+        input.discordChannelId,
+        input.icarusRevision,
+        input.icarusName,
+        now,
+      );
+  }
+
+  deleteDiscordOnlyStrategy(ownerUsername: string, icarusStrategyId: string) {
+    this.db
+      .prepare('DELETE FROM discord_only_strategies WHERE owner_username=? AND icarus_strategy_id=?')
+      .run(ownerUsername, icarusStrategyId);
+  }
+
+  getDiscordOnlySyncStatus(ownerUsername: string) {
+    const folders: Record<
+      string,
+      {
+        categoryId: string;
+        folderName: string;
+        visibility: CategoryVisibility;
+        strategies: Record<
+          string,
+          { revision: number | null; name: string | null; side: 'attack' | 'defense' }
+        >;
+      }
+    > = {};
+
+    const folderRows = this.db
+      .prepare('SELECT * FROM discord_only_folders WHERE owner_username=?')
+      .all(ownerUsername) as any[];
+
+    for (const f of folderRows) {
+      const stratRows = this.listDiscordOnlyStrategiesForFolder(ownerUsername, f.icarus_folder_id);
+      const strategies: Record<
+        string,
+        { revision: number | null; name: string | null; side: 'attack' | 'defense' }
+      > = {};
+      for (const s of stratRows) {
+        strategies[s.icarusStrategyId] = {
+          revision: s.icarusRevision,
+          name: s.icarusName,
+          side: s.side,
+        };
+      }
+      folders[f.icarus_folder_id as string] = {
+        categoryId: (f.discord_category_id as string) ?? (f.icarus_folder_id as string),
+        folderName: f.folder_name as string,
+        visibility: 'private',
         strategies,
       };
     }
