@@ -439,13 +439,52 @@ input::placeholder {
   height: 11px;
 }
 
+.sidebar-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
 .admin-role-pill {
-  margin: 0 2px 8px;
+  margin: 0;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--accent-ink);
+}
+
+.sidebar-bottom .view-mode-btn {
+  width: auto;
+  min-height: 26px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  gap: 5px;
+  border-radius: var(--r-tab);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--toolbar-glyph);
+}
+
+.sidebar-bottom .view-mode-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.sidebar-bottom .view-mode-btn:hover {
+  background: var(--secondary);
+  border-color: var(--input);
+  color: var(--ink);
+}
+
+.sidebar-bottom .view-mode-btn.is-preview {
+  background: var(--raised-primary-bg);
+  border-color: transparent;
+  box-shadow: var(--raised-rim);
+  color: var(--primary-fg);
 }
 
 .library-heading-actions {
@@ -702,19 +741,18 @@ input::placeholder {
   gap: 8px;
 }
 
-/* Non-blocking background action toasts (Icarus raised toast style) */
+/* Non-blocking background action toasts (top-right, Icarus raised toast style) */
 .toast-stack {
   position: fixed;
-  left: 50%;
-  bottom: max(16px, var(--sab));
-  transform: translateX(-50%);
+  top: max(16px, var(--sat));
+  right: max(16px, var(--sar));
   z-index: 150;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   pointer-events: none;
-  max-width: min(460px, 92vw);
+  max-width: min(420px, 92vw);
 }
 
 .toast {

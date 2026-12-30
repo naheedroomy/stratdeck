@@ -3,9 +3,23 @@ import type { Category } from "../../../src/core/types.js";
 import { parseCategoryName } from "../agents.js";
 import type { SyncStatus } from "../api.js";
 import { CategoryLabel } from "./CategoryLabel.js";
-import { ChevronDown, CloseIcon, LockIcon } from "./Icons.js";
+import { ChevronDown, CloseIcon, EyeIcon, LockIcon } from "./Icons.js";
 
 type VisibilityFilter = "all" | "visible" | "private";
+
+const VIS_FILTER_STORAGE_KEY = "stratdeck:visFilter";
+
+function loadVisibilityFilter(): VisibilityFilter {
+  try {
+    const saved = window.localStorage.getItem(VIS_FILTER_STORAGE_KEY);
+    if (saved === "all" || saved === "visible" || saved === "private") {
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return "all";
+}
 
 function formatRelativeTime(iso: string, now: number): string {
   const ts = Date.parse(iso);
@@ -26,10 +40,13 @@ export function Sidebar({
   emptyLibrary,
   menuOpen,
   isAdmin,
+  canToggleAdminView,
+  previewAsUser,
   syncStatus,
   onSelectCategory,
   onGoHome,
   onCloseMenu,
+  onToggleAdminView,
   onSignOut,
 }: {
   categories: Category[];
@@ -37,15 +54,29 @@ export function Sidebar({
   emptyLibrary: boolean;
   menuOpen: boolean;
   isAdmin: boolean;
+  canToggleAdminView: boolean;
+  previewAsUser: boolean;
   syncStatus: SyncStatus | null;
   onSelectCategory: (id: string) => void;
   onGoHome: () => void;
   onCloseMenu: () => void;
+  onToggleAdminView: () => void;
   onSignOut: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
-  const [visFilter, setVisFilter] = useState<VisibilityFilter>("all");
+  const [visFilter, setVisFilter] = useState<VisibilityFilter>(
+    loadVisibilityFilter,
+  );
   const [mapFilter, setMapFilter] = useState<string>("");
+
+  const updateVisFilter = (next: VisibilityFilter) => {
+    setVisFilter(next);
+    try {
+      window.localStorage.setItem(VIS_FILTER_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage access errors
+    }
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -153,7 +184,7 @@ export function Sidebar({
                       type="button"
                       className={visFilter === val ? "active" : ""}
                       aria-pressed={visFilter === val}
-                      onClick={() => setVisFilter(val)}
+                      onClick={() => updateVisFilter(val)}
                     >
                       {label}
                     </button>
@@ -210,7 +241,26 @@ export function Sidebar({
         </nav>
       )}
       <div className="sidebar-bottom">
-        {isAdmin && <p className="admin-role-pill">Admin mode</p>}
+        {canToggleAdminView && (
+          <div className="sidebar-admin-row">
+            <span className="admin-role-pill">
+              {previewAsUser ? "User preview" : "Admin mode"}
+            </span>
+            <button
+              type="button"
+              className={`view-mode-btn ${previewAsUser ? "is-preview" : ""}`}
+              onClick={onToggleAdminView}
+              title={
+                previewAsUser
+                  ? "Switch back to Admin view"
+                  : "Preview Stratdeck as a regular team user"
+              }
+            >
+              {previewAsUser ? <LockIcon /> : <EyeIcon />}
+              <span>{previewAsUser ? "Admin view" : "User view"}</span>
+            </button>
+          </div>
+        )}
         {syncLabel && (
           <p className="sync-meta" title={syncTitle} aria-live="polite">
             <span

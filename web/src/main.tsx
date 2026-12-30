@@ -34,6 +34,7 @@ function currentRoute(): AppRoute {
 function App() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [role, setRole] = useState<SessionRole>("viewer");
+  const [previewAsUser, setPreviewAsUser] = useState(false);
   const [expired, setExpired] = useState(false);
   const [library, setLibrary] = useState<Library | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -445,7 +446,41 @@ function App() {
     );
   }
 
-  const isAdmin = role === "admin";
+  const isRealAdmin = role === "admin";
+  const isAdmin = isRealAdmin && !previewAsUser;
+  const visibleLibrary: Library | null = library
+    ? isAdmin
+      ? library
+      : {
+          ...library,
+          categories: library.categories.filter(
+            (c) => c.visibility !== "private",
+          ),
+          strategies: library.strategies.filter((s) =>
+            library.categories.some(
+              (c) => c.id === s.categoryId && c.visibility !== "private",
+            ),
+          ),
+        }
+    : null;
+
+  const handleToggleAdminView = () => {
+    const nextPreview = !previewAsUser;
+    setPreviewAsUser(nextPreview);
+    if (nextPreview && library) {
+      const currentCatObj = library.categories.find((c) => c.id === category);
+      if (currentCatObj?.visibility === "private") {
+        const firstVisible = library.categories.find(
+          (c) => c.visibility !== "private",
+        );
+        if (firstVisible) {
+          navigateLibrary(firstVisible.id, side, true);
+        } else {
+          setCategory("");
+        }
+      }
+    }
+  };
 
   const handleToggleVisibility = async (
     categoryId: string,
@@ -615,7 +650,8 @@ function App() {
   };
 
   const emptyLibrary =
-    library?.categories.length === 0 && library.strategies.length === 0;
+    visibleLibrary?.categories.length === 0 &&
+    visibleLibrary.strategies.length === 0;
   const currentCategory = strategy?.categoryId || category;
   const currentSide: SideTab = strategy?.tags.includes("defense")
     ? "defense"
@@ -625,18 +661,18 @@ function App() {
         ? "attack"
         : side;
   const categoryStrategies = (
-    library?.strategies.filter((item) => {
+    visibleLibrary?.strategies.filter((item) => {
       if (item.categoryId !== currentCategory) return false;
       if (currentSide && !item.tags.includes(currentSide)) return false;
       return true;
     }) ?? []
   ).sort((a, b) => a.position - b.position);
 
-  const visible = (query.trim() ? results : (library?.strategies ?? [])).filter(
-    (item) => item.categoryId === category && item.tags.includes(side),
-  );
+  const visible = (
+    query.trim() ? results : (visibleLibrary?.strategies ?? [])
+  ).filter((item) => item.categoryId === category && item.tags.includes(side));
 
-  const activeCategoryObj = library?.categories.find(
+  const activeCategoryObj = visibleLibrary?.categories.find(
     (item) => item.id === category,
   );
   const activeCategoryName = activeCategoryObj?.name;
@@ -665,11 +701,13 @@ function App() {
           />
         )}
         <Sidebar
-          categories={library?.categories ?? []}
+          categories={visibleLibrary?.categories ?? []}
           selectedCategory={category}
           emptyLibrary={Boolean(emptyLibrary)}
           menuOpen={menuOpen}
           isAdmin={isAdmin}
+          canToggleAdminView={isRealAdmin}
+          previewAsUser={previewAsUser}
           syncStatus={syncStatus}
           onSelectCategory={(id) => {
             navigateLibrary(id, side);
@@ -678,12 +716,14 @@ function App() {
             navigateLibrary(category, side);
           }}
           onCloseMenu={() => setMenuOpen(false)}
+          onToggleAdminView={handleToggleAdminView}
           onSignOut={async () => {
             try {
               await api("/session", { method: "DELETE" });
               clearMediaCache();
               setAuthenticated(false);
               setRole("viewer");
+              setPreviewAsUser(false);
               setLibrary(null);
               setSyncStatus(null);
               setStrategy(null);
@@ -780,7 +820,7 @@ function App() {
               </>
             ) : location.strategyId ? (
               <Walkthrough
-                library={library}
+                library={visibleLibrary}
                 strategy={strategy}
                 strategyId={location.strategyId}
                 stepParam={location.step}
@@ -821,7 +861,7 @@ function App() {
               />
             ) : (
               <LibraryView
-                library={library}
+                library={visibleLibrary}
                 category={category}
                 query={query}
                 side={side}
